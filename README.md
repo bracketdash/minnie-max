@@ -1,4 +1,4 @@
-﻿# MinnieMax
+# MinnieMax
 
 A minimalist JavaScript utility framework for 2-player deterministic games.
 
