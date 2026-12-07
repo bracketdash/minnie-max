@@ -1,4 +1,4 @@
-# MinnieMax
+﻿# MinnieMax
 
 A minimalist JavaScript utility framework for 2-player deterministic games.
 
@@ -58,3 +58,4 @@ Adds the given state and player to the game history and stores it in `localStora
 - [Mancala Helper](https://github.com/bracketdash/mancala-helper)
 - [Squadro Helper](https://github.com/bracketdash/squadro)
 - [Quarto Helper](https://github.com/bracketdash/quarto)
+- [Quixo Helper](https://github.com/bracketdash/quixo)
