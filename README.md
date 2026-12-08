@@ -25,7 +25,7 @@ Also new:
 - **Every top-level score is exact** in minimax mode (not just the best one), so an app can label each move: win, lose, draw or how good.
 - **Extra turns** work: the engine always follows the player `getNextState` hands back, in both modes.
 - **Node**: `require("./minnie-max.js")`. The engine runs without a page (see [Without a page](#without-a-page)).
-- **`MinnieMax.version`** is `"3.0.0"`.
+- **`MinnieMax.version`** gives the version, such as `"3.0.1"`.
 - **Styling** picks up the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when they're there, with neutral fallbacks when they aren't. Light and dark themes both work.
 
 ## Getting started
@@ -76,7 +76,7 @@ Player 1 moves first. States are saved with `JSON.stringify`, so keep them to pl
   Required. Returns an array of all legal moves for the given player and state. In minimax mode, listing the likeliest good moves first makes pruning faster; equal scores keep this order.
 
 - `getNextState({ minnie, state, player, move })`:  
-  Required. Returns `{ state, player }` after applying the move: the new state and who moves next (the same player for an extra turn).
+  Required. Returns `{ state, player }` after applying the move: the new state and who moves next (the same player for an extra turn). In minimax mode this must be the player who really decides the next move, since the search picks the best move for them. If a turn is split into steps that different players decide (in Quarto, one player gives a piece and the other places it), name each step's decider.
 
 - `getStateScore({ minnie, state, player, movesRemaining, currPlayer })`:  
   Required. Returns a numeric score for the given state from the given player's side. The engine scores a position as this player's score minus their opponent's. `movesRemaining` is how much look-ahead was left when the position was reached: add it to a win's score to prefer quicker wins. `currPlayer` is the player who just moved.
@@ -114,7 +114,7 @@ The current look-ahead, the state a new game starts from, and the list of `{ sta
 
 ### `MinnieMax.version`
 
-The version, `"3.0.0"`.
+The version, such as `"3.0.1"`.
 
 ## Without a page
 
@@ -136,13 +136,20 @@ node test.js
 
 Checks both modes on small game trees (including one where the average picks a trap and minimax avoids it), solves Nim exactly with and without the position memo, and checks extra turns.
 
+## Version history
+
+- **3.0.1:** fixes minimax mode on a plain object (the [Without a page](#without-a-page) use), which failed with "_minimaxScores is not a function".
+- **3.0.0:** minimax mode, `getStateKey`, Node support, `MinnieMax.version`, design-system styling, tests.
+- **2.1.0:** `currPlayer` for `getStateScore`.
+- **2.0.0 and earlier:** the averaging engine and the control bar.
+
 ## Example projects
 
-All part of [Hatchlings](https://github.com/bracketdash/hatchlings):
+All part of [Hatchlings](https://github.com/bracketdash/hatchlings), and all in minimax mode:
 
 - [Boop Helper](https://bracketdash.github.io/hatchlings/apps/boop/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/boop))
 - [Mancala Helper](https://bracketdash.github.io/hatchlings/apps/mancala-helper/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/mancala-helper)): extra turns
-- [Quarto Helper](https://bracketdash.github.io/hatchlings/apps/quarto/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/quarto))
-- [Quixo Helper](https://bracketdash.github.io/hatchlings/apps/quixo/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/quixo))
+- [Quarto Helper](https://bracketdash.github.io/hatchlings/apps/quarto/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/quarto)): a turn in two steps (place, then give), each named for the player who decides it
+- [Quixo Helper](https://bracketdash.github.io/hatchlings/apps/quixo/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/quixo)): a time limit, with a quick fallback
 - [Squadro Helper](https://bracketdash.github.io/hatchlings/apps/squadro/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/squadro))
-- [Tic-Tac-Toe Helper](https://bracketdash.github.io/hatchlings/apps/tic-tac-toe/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/tic-tac-toe)): minimax mode, with exact win, draw and lose labels for every square
+- [Tic-Tac-Toe Helper](https://bracketdash.github.io/hatchlings/apps/tic-tac-toe/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/tic-tac-toe)): exact win, draw and lose labels for every square

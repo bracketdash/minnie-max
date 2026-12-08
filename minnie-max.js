@@ -36,7 +36,7 @@
      Every move at the top is searched in full, so every score is exact for
      the depth, not just the best one. */
 class MinnieMax {
-  static version = "3.0.0";
+  static version = "3.0.1";
 
   constructor(config) {
     const keysToAssign = [
@@ -78,7 +78,8 @@ class MinnieMax {
       return new Promise((resolve) => {
         nextFrame(() => {
           setTimeout(() => {
-            const scoredMoves = this._minimaxScores(state, player);
+            // Through the prototype, so a plain object holding the config works too.
+            const scoredMoves = MinnieMax.prototype._minimaxScores.call(this, state, player);
             thinkingOrb.remove("active");
             resolve(scoredMoves);
           }, 5);

@@ -22,7 +22,7 @@ function engine(game, movesAhead, extra = {}) {
 const scored = (game, state, player, movesAhead, extra) =>
   MinnieMax.prototype.getScoredMoves.call(engine(game, movesAhead, extra), state, player);
 const minimax = (game, state, player, movesAhead, extra = {}) =>
-  scored(game, state, player, movesAhead, Object.assign({ mode: "minimax", _minimaxScores: MinnieMax.prototype._minimaxScores }, extra));
+  scored(game, state, player, movesAhead, Object.assign({ mode: "minimax" }, extra));
 
 /* A game written as a tree: each node lists its moves, leaves hold player 1's score. */
 function treeGame(tree) {
