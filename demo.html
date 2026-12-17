@@ -90,7 +90,7 @@
       square.type = "button";
       square.addEventListener("click", () => {
         const { state, player } = minnie.getState();
-        if (state[i] !== "." || minnie.isGameOver({ state })) return;
+        if (state[i] !== "." || minnie.isGameOver({ state }) || minnie.isAiTurn()) return; // not during MinnieMax's own turn
         const next = minnie.getNextState({ state, player, move: i });
         minnie.pushState(next.state, next.player); // saves, then fires onChange
       });
@@ -101,6 +101,7 @@
     const minnie = new MinnieMax({
       el: document.querySelector(".minniemax"),
       localStorageKey: "minniemax-demo",
+      players: { 1: "X", 2: "O" }, // adds "You play: Both, X or O" to the control bar
       movesAhead: 9, // a whole game, so every score is exact
       initialState: ".........",
       getMoves: ({ state }) => [4, 0, 2, 6, 8, 1, 3, 5, 7].filter((i) => state[i] === "."), // likely best first
@@ -118,12 +119,14 @@
         squares.forEach((square, i) => {
           square.textContent = state[i] === "." ? "" : state[i].toUpperCase();
           square.className = "";
-          square.disabled = state[i] !== ".";
+          square.disabled = state[i] !== "." || minnie.isAiTurn();
           square.setAttribute("aria-label", "Square " + (i + 1) + (state[i] === "." ? ", empty" : ", " + state[i].toUpperCase()));
         });
         const won = winner(state);
         if (won) return (statusEl.textContent = won.toUpperCase() + " wins.");
         if (!state.includes(".")) return (statusEl.textContent = "A draw.");
+        if (minnie.isAiTurn()) return (statusEl.textContent = MARK[player].toUpperCase() + " to move. MinnieMax is thinking…");
+        if (minnie.aiPlayer) return (statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + "."); // no advice when playing it
         statusEl.textContent = MARK[player].toUpperCase() + " to move. Thinking…";
 
         minnie.getScoredMoves().then((moves) => {

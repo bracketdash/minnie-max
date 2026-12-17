@@ -38,7 +38,7 @@ const squares = Array.from({ length: 9 }, (_, i) => {
   square.setAttribute("role", "gridcell");
   square.addEventListener("click", () => {
     const { state, player } = minnie.getState();
-    if (state[i] !== "." || minnie.isGameOver({ state })) return;
+    if (state[i] !== "." || minnie.isGameOver({ state }) || minnie.isAiTurn()) return;
     const next = minnie.getNextState({ state, player, move: i });
     minnie.pushState(next.state, next.player);
   });
@@ -46,17 +46,19 @@ const squares = Array.from({ length: 9 }, (_, i) => {
   return square;
 });
 
-function draw({ state, player }) {
+function draw({ state, player }, thinking, playing) {
   squares.forEach((square, i) => {
     const mark = state[i];
     square.textContent = mark === "." ? "" : mark.toUpperCase();
     square.className = mark === "o" ? "o" : "";
-    square.disabled = mark !== ".";
+    square.disabled = mark !== "." || thinking;
     square.setAttribute("aria-label", "Row " + (Math.floor(i / 3) + 1) + ", column " + ((i % 3) + 1) + (mark === "." ? ", empty" : ", " + mark.toUpperCase()));
   });
   const won = winner(state);
   if (won) statusEl.textContent = won.toUpperCase() + " wins! Press New Game to play again.";
   else if (!state.includes(".")) statusEl.textContent = "A draw. Nobody can win against best play.";
+  else if (thinking) statusEl.textContent = "Minnie is thinking about " + MARK[player].toUpperCase() + "'s move…";
+  else if (playing) statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + ".";
   else statusEl.textContent = MARK[player].toUpperCase() + " to move…";
 }
 
@@ -79,10 +81,12 @@ const minnie = new MinnieMax({
   ...rules,
   el: document.querySelector(".minniemax"),
   localStorageKey: "minniemax-site",
+  players: { 1: "X", 2: "O" }, // so the control bar offers to play one side against Minnie
   movesAhead: 9, // the whole game, so every label is exact
   onChange: ({ minnie }) => {
     const step = minnie.getState();
-    draw(step);
+    draw(step, minnie.isAiTurn(), minnie.aiPlayer !== 0);
+    if (minnie.aiPlayer) return; // playing against Minnie: no advice, she plays her own moves
     minnie.getScoredMoves().then((moves) => {
       if (moves && moves.length) advise(moves, step.player);
     });

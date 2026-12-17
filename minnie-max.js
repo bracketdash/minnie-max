@@ -1,4 +1,4 @@
-/* MinnieMax 4: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 4.1: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -7,9 +7,12 @@
      onChange: ({ minnie }) => { draw(); minnie.getScoredMoves().then(showBest); },
    });
 
+   Give it players: { 1: "Black", 2: "White" } and the control bar also lets someone play
+   against it: on its turn, MinnieMax plays its best move.
+
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "4.0.0";
+  static version = "4.1.0";
 
   // The rules (yours), as given in the config.
   getMoves;
@@ -25,11 +28,16 @@ class MinnieMax {
   localStorageKey;
   onChange;
   el;
+  /** The two players' names, { 1: "Black", 2: "White" }, for the control bar's "You play" choice; null for none. */
+  players;
+  /** At least how long MinnieMax takes over a move of its own, in milliseconds, so it doesn't land too quickly. */
+  aiDelay;
 
   /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
   history;
 
   #movesAhead = 4;
+  #aiPlayer = 0; // the player MinnieMax plays for, or 0 for neither
   #changes = 0; // counts changes to the game and to movesAhead, so a stale request can be skipped
   #searches = 0; // how many requests are waiting or running, for the thinking orb
   #bar = null; // the control bar's parts, once mounted
@@ -52,13 +60,17 @@ class MinnieMax {
     this.localStorageKey = config.localStorageKey || null;
     this.onChange = config.onChange || null;
     this.el = config.el || null;
+    this.players = config.players ? { 1: String(config.players[1]), 2: String(config.players[2]) } : null;
+    this.aiDelay = config.aiDelay ?? 500;
     // initialMovesAhead is the version 3 name, still read so an old config keeps its depth.
     this.movesAhead = config.movesAhead ?? config.initialMovesAhead ?? 4;
     this.history = this.#load() || [this.#firstStep()];
+    this.#aiPlayer = checkAiPlayer(this.#loadAiPlayer() ?? config.aiPlayer ?? 0);
 
     if (this.el) this.#mount();
     if (config.onReady) config.onReady({ minnie: this });
     this.#announce();
+    this.#autoplay();
   }
 
   /** How many moves (counting both players) to look ahead: a whole number, 1 or more. */
@@ -73,6 +85,32 @@ class MinnieMax {
     this.#movesAhead = whole;
     this.#changes++;
     this.#render();
+    if (this.history) this.#autoplay(); // a move MinnieMax was working out starts again, at the new depth
+  }
+
+  /**
+   * The player MinnieMax plays for: 1 or 2, or 0 when it plays for neither and only gives
+   * advice. On its turn it plays its best move by itself. Setting it saves it and runs onChange.
+   */
+  get aiPlayer() {
+    return this.#aiPlayer;
+  }
+
+  set aiPlayer(player) {
+    checkAiPlayer(player);
+    if (player === this.#aiPlayer) return;
+    this.#aiPlayer = player;
+    this.#changes++;
+    this.#saveAiPlayer();
+    this.#render();
+    this.#announce();
+    this.#autoplay();
+  }
+
+  /** Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move. */
+  isAiTurn() {
+    const { state, player } = this.getState();
+    return this.#aiPlayer !== 0 && player === this.#aiPlayer && !this.isGameOver({ minnie: this, state });
   }
 
   /** The step the game is at now: { state, player }, where player moves next. */
@@ -92,10 +130,15 @@ class MinnieMax {
     this.#gameChanged();
   }
 
-  /** Go back one step, as the Undo Move button does. Returns false when there was nothing to undo. */
+  /**
+   * Go back one step, as the Undo Move button does. Playing against MinnieMax, go back to
+   * the last step that was the other player's turn, so MinnieMax's reply goes too.
+   * Returns false when there was nothing to undo.
+   */
   undo() {
-    if (this.history.length < 2) return false;
-    this.history.pop();
+    const to = this.#undoTo();
+    if (to < 0) return false;
+    this.history = this.history.slice(0, to + 1);
     this.#gameChanged();
     return true;
   }
@@ -135,6 +178,25 @@ class MinnieMax {
   }
 
   /* ---------- thinking ---------- */
+
+  /** On MinnieMax's turn, work out its best move and play it, unless the game changes first. */
+  #autoplay() {
+    if (!this.isAiTurn()) return;
+    const asked = this.#changes;
+    const started = now();
+    this.getScoredMoves().then(
+      (scored) => {
+        if (!scored || scored.length === 0 || asked !== this.#changes) return;
+        setTimeout(() => {
+          if (asked !== this.#changes || !this.isAiTurn()) return;
+          const { state, player } = this.getState();
+          const next = this.getNextState({ minnie: this, state, player, move: scored[0].move });
+          this.pushState(next.state, next.player);
+        }, Math.max(0, this.aiDelay - (now() - started)));
+      },
+      (error) => setTimeout(() => { throw error; }), // a rules function threw: let the page see it
+    );
+  }
 
   #search(state, player) {
     if (this.isGameOver({ minnie: this, state })) return [];
@@ -271,6 +333,14 @@ class MinnieMax {
 
   /* ---------- the game history ---------- */
 
+  /** The step Undo goes back to, or -1 for none. */
+  #undoTo() {
+    for (let i = this.history.length - 2; i >= 0; i--) {
+      if (this.#aiPlayer === 0 || this.history[i].player !== this.#aiPlayer) return i;
+    }
+    return -1;
+  }
+
   #firstStep() {
     return { state: copy(this.initialState), player: 1 };
   }
@@ -280,6 +350,7 @@ class MinnieMax {
     this.#save();
     this.#render();
     this.#announce();
+    this.#autoplay();
   }
 
   #announce() {
@@ -320,6 +391,24 @@ class MinnieMax {
     }
   }
 
+  #loadAiPlayer() {
+    try {
+      const saved = this.localStorageKey && JSON.parse(localStorage.getItem(this.localStorageKey + "-ai"));
+      return saved === 0 || saved === 1 || saved === 2 ? saved : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  #saveAiPlayer() {
+    if (!this.localStorageKey) return;
+    try {
+      localStorage.setItem(this.localStorageKey + "-ai", JSON.stringify(this.#aiPlayer));
+    } catch (error) {
+      // no storage here: the choice lasts until the page closes
+    }
+  }
+
   /* ---------- the control bar ---------- */
 
   #mount() {
@@ -330,11 +419,15 @@ class MinnieMax {
       down: root.querySelector(".down"),
       undo: root.querySelector(".undo"),
       orb: root.querySelector(".thinking-orb"),
+      playAs: root.querySelector(".play-as"),
+      choices: [...root.querySelectorAll(".play-as button")],
     };
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
-      if (button.classList.contains("up") || button.classList.contains("down")) {
+      if (button.dataset.ai) {
+        this.aiPlayer = Number(button.dataset.ai);
+      } else if (button.classList.contains("up") || button.classList.contains("down")) {
         this.movesAhead += button.classList.contains("up") ? 1 : -1;
         this.#announce();
       } else if (button.classList.contains("reset")) {
@@ -350,7 +443,14 @@ class MinnieMax {
     if (!this.#bar) return;
     this.#bar.value.textContent = this.#movesAhead;
     this.#bar.down.disabled = this.#movesAhead <= 1;
-    this.#bar.undo.disabled = this.history.length < 2;
+    this.#bar.undo.disabled = this.#undoTo() < 0;
+    this.#bar.playAs.hidden = !this.players;
+    for (const button of this.#bar.choices) {
+      const ai = Number(button.dataset.ai);
+      // "Black" means you play black, so MinnieMax plays the other one.
+      if (ai && this.players) button.textContent = this.players[ai === 1 ? 2 : 1];
+      button.setAttribute("aria-pressed", String(ai === this.#aiPlayer));
+    }
   }
 }
 
@@ -359,6 +459,11 @@ class MinnieMax {
 const OUT_OF_TIME = Symbol("out of time");
 
 const now = () => (typeof performance === "object" ? performance.now() : Date.now());
+
+function checkAiPlayer(player) {
+  if (player !== 0 && player !== 1 && player !== 2) throw new TypeError(`MinnieMax: aiPlayer must be 0, 1 or 2, not ${JSON.stringify(player)}.`);
+  return player;
+}
 
 function checkPlayer(player) {
   if (player !== 1 && player !== 2) throw new TypeError(`MinnieMax: player must be 1 or 2, not ${JSON.stringify(player)}.`);
@@ -420,6 +525,50 @@ const CONTROL_BAR = `
       justify-content: center;
       margin: 24px auto 16px;
       user-select: none;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    /* You play: Both, Black or White. */
+    .play-as {
+      align-items: center;
+      color: var(--hl-text, #3a4552);
+      display: flex;
+      font-size: 16px;
+      gap: 12px;
+      justify-content: center;
+      margin: 24px auto 0;
+      user-select: none;
+    }
+
+    .choices {
+      background: var(--hl-surface-3, #eceff3);
+      border-radius: var(--hl-radius, 8px);
+      display: inline-flex;
+      gap: 2px;
+      padding: 2px;
+    }
+
+    .choices button {
+      border-radius: calc(var(--hl-radius, 8px) - 2px);
+      color: var(--hl-muted, #66717d);
+      font-size: 14px;
+      font-weight: 500;
+      height: 30px;
+      padding: 0 12px;
+      transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
+    }
+
+    .choices button:hover {
+      color: var(--hl-ink, #1c2530);
+    }
+
+    .choices button[aria-pressed="true"] {
+      background: var(--hl-surface, #fff);
+      box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
+      color: var(--hl-ink, #1c2530);
     }
 
     /* The ▲ N ▼ stepper. */
@@ -560,6 +709,14 @@ const CONTROL_BAR = `
       box-shadow: none;
     }
   </style>
+  <div class="play-as" part="players" hidden>
+    <span>You play</span>
+    <div class="choices" role="group" aria-label="Who you play">
+      <button type="button" data-ai="0" part="choice">Both</button>
+      <button type="button" data-ai="2" part="choice"></button>
+      <button type="button" data-ai="1" part="choice"></button>
+    </div>
+  </div>
   <div class="think-x-moves-ahead" part="depth">
     <span>Think</span>
     <div class="number" role="group" aria-label="Moves to look ahead">

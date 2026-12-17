@@ -312,6 +312,80 @@ function fakeStorage() {
   eq("with no storage at all, it plays on unsaved", denied.history.length, 2);
   delete global.localStorage;
 
+  /* ---------- playing against MinnieMax ---------- */
+  /** Waits (up to a second) until test() is true. */
+  const until = async (test) => {
+    for (let k = 0; k < 200 && !test(); k++) await new Promise((done) => setTimeout(done, 5));
+    return test();
+  };
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  const changes = [];
+  const vs = engine(nim, { initialState: 6, movesAhead: 4, aiDelay: 0, onChange: ({ minnie }) => changes.push(minnie.getState().state) });
+  eq("MinnieMax plays for neither player at first", [vs.aiPlayer, vs.isAiTurn()], [0, false]);
+  vs.pushState(5, 2);
+  await pause(30);
+  eq("and then doesn't move by itself", vs.getState(), { state: 5, player: 2 });
+  vs.aiPlayer = 2;
+  check("given player 2, it's MinnieMax's turn", vs.isAiTurn());
+  check("so it plays its best move: takes 1, leaving 4", await until(() => vs.getState().state === 4), vs.history);
+  eq("and it's the other player's turn again", [vs.getState().player, vs.isAiTurn()], [1, false]);
+  eq("onChange ran for the new choice and for its move", changes.slice(-2), [5, 4]);
+  vs.pushState(2, 2);
+  check("it answers each move", await until(() => vs.getState().state === 0), vs.history);
+  eq("and stops once the game is over", [vs.getState(), vs.isAiTurn()], [{ state: 0, player: 1 }, false]);
+  eq("Undo goes back to the other player's last turn, taking back MinnieMax's reply too", [vs.undo(), vs.getState()], [true, { state: 4, player: 1 }]);
+  eq("and again", [vs.undo(), vs.getState()], [true, { state: 6, player: 1 }]);
+  eq("but not past the start", vs.undo(), false);
+
+  const first = engine(nim, { initialState: 7, movesAhead: 4, aiDelay: 0, aiPlayer: 1 });
+  check("aiPlayer in the config: it moves first when it's its turn at the start", await until(() => first.getState().state === 4), first.history);
+  eq("Undo with nothing of the other player's to go back to does nothing", first.undo(), false);
+
+  const patient = engine(nim, { initialState: 9, movesAhead: 4, aiDelay: 60, aiPlayer: 2 });
+  patient.pushState(6, 2);
+  await pause(20);
+  eq("it waits at least aiDelay before moving", patient.getState(), { state: 6, player: 2 });
+  patient.replaceState(6, 1);
+  await pause(90);
+  eq("a move it was working out is dropped when the game changes first", patient.getState(), { state: 6, player: 1 });
+  patient.pushState(5, 2);
+  patient.aiPlayer = 0;
+  await pause(90);
+  eq("and when it's told to stop playing", patient.getState(), { state: 5, player: 2 });
+  patient.aiPlayer = 1;
+  await pause(90);
+  eq("switching sides: it plays player 1 now, so it waits for player 2", patient.getState(), { state: 5, player: 2 });
+  patient.aiPlayer = 2;
+  check("and switching back, it moves", await until(() => patient.getState().state === 4));
+
+  // Extra turns: taking 2 earns another go, so it keeps moving while it's still its turn.
+  const greedy = {
+    ...nim,
+    getNextState: ({ state, player, move }) => ({ state: state - move, player: move === 2 ? player : other(player) }),
+  };
+  const extra = engine(greedy, { initialState: 7, movesAhead: 3, aiDelay: 0, aiPlayer: 1 });
+  check("with extra turns, it keeps moving until the turn passes", await until(() => !extra.isAiTurn()), extra.history);
+  check("each of its moves is a step", extra.history.slice(0, -1).every((step) => step.player === 1), extra.history);
+
+  const deeper = engine(nim, { initialState: 9, movesAhead: 1, aiDelay: 0, aiPlayer: 1 });
+  deeper.movesAhead = 4;
+  check("changing movesAhead while it thinks: it starts again, and still moves", await until(() => deeper.getState().state === 8), deeper.history);
+
+  await rejects("aiPlayer must be 0, 1 or 2", () => { vs.aiPlayer = 3; }, /aiPlayer must be 0, 1 or 2/);
+  await rejects("in the config too", () => engine(nim, { initialState: 3, aiPlayer: "2" }), /aiPlayer must be 0, 1 or 2/);
+  eq("players are kept as names", engine(nim, { players: { 1: "Black", 2: 2 } }).players, { 1: "Black", 2: "2" });
+
+  global.localStorage = fakeStorage();
+  const saved = engine(nim, { initialState: 12, localStorageKey: "nim", aiPlayer: 0 });
+  saved.aiPlayer = 2;
+  eq("the choice is saved beside the game", localStorage.getItem("nim-ai"), "2");
+  eq("and loaded next time, over the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiPlayer: 1 }).aiPlayer, 2);
+  localStorage.setItem("nim-ai", "7");
+  eq("a broken choice: the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiPlayer: 1 }).aiPlayer, 1);
+  saved.newGame();
+  eq("New Game keeps who plays what", saved.aiPlayer, 2);
+  delete global.localStorage;
+
   console.log(passed + " passed, " + failed + " failed");
   process.exitCode = failed ? 1 : 0;
 })();
