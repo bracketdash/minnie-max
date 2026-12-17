@@ -1,509 +1,580 @@
-/* MinnieMax 3: a look-ahead engine and control bar for two-player games.
-   https://github.com/bracketdash/minnie-max
+/* MinnieMax 4: a look-ahead engine and control bar for two-player games.
+   https://github.com/bracketdash/minnie-max (the README has the full guide)
 
-   Load it before your game's script:  <script src="minnie-max.js"></script>
-   In Node, require() it. The control bar needs a page, but the engine doesn't:
-     MinnieMax.prototype.getScoredMoves.call({ movesAhead, getMoves, ... }, state, player)
-
-   new MinnieMax({
-     el,                  // the element that gets the control bar (depth, new game, undo)
-     initialState,        // the starting position; player 1 moves first
-     initialMovesAhead,   // how many moves to look ahead
-     localStorageKey,     // where the game history is saved
-     getMoves({ minnie, state, player }),                  // the legal moves
-     getNextState({ minnie, state, player, move }),        // { state, player }: the position and who moves next
-     getStateScore({ minnie, state, player, movesRemaining, currPlayer }),
-     isGameOver({ minnie, state }),
-     onChange({ minnie }), onReady({ minnie }),            // optional
-     mode,                // optional: "average" (the default) or "minimax"
-     getStateKey({ minnie, state, player }),               // optional, minimax only: a string naming the position
+   const minnie = new MinnieMax({
+     initialState, getMoves, getNextState, getStateScore, isGameOver,  // the rules
+     el, localStorageKey,                                              // the control bar, and saving
+     onChange: ({ minnie }) => { draw(); minnie.getScoredMoves().then(showBest); },
    });
 
-   getScoredMoves(state, player) resolves to every move with its score, best first;
-   pushState(state, player) records a move.
-
-   Two ways to score a move:
-   - "average" (the default, and how MinnieMax 1 and 2 worked): plays every
-     line of play out to the depth and averages the leaf scores. Forgiving of
-     rough scorers, but it can rank a move that leaves the opponent one reply
-     to win above a safe one.
-   - "minimax" (new in 3): assumes both players pick their best move at every
-     step, so a move's score is what it's really worth against best play.
-     Alpha-beta pruning skips lines that can't change the answer, and with
-     getStateKey a position reached by different move orders is scored once.
-     A leaf scores getStateScore for the player asking minus getStateScore for
-     the other player, exactly as in "average", so one scorer serves both.
-     Every move at the top is searched in full, so every score is exact for
-     the depth, not just the best one. */
+   Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "3.0.1";
+  static version = "4.0.0";
 
-  constructor(config) {
-    const keysToAssign = [
-      "el",
-      "getMoves",
-      "getNextState",
-      "getStateScore",
-      "initialState",
-      "isGameOver",
-      "localStorageKey",
-      "getStateKey",
-      "mode",
-      "onChange",
-      "onReady",
-    ];
-    keysToAssign.forEach((key) => {
-      if (config[key]) {
-        this[key] = config[key];
+  // The rules (yours), as given in the config.
+  getMoves;
+  getNextState;
+  getStateScore;
+  isGameOver;
+  getStateKey;
+  isValidState;
+
+  // Settings and callbacks, as given in the config. Change them whenever you like.
+  timeLimit;
+  initialState;
+  localStorageKey;
+  onChange;
+  el;
+
+  /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
+  history;
+
+  #movesAhead = 4;
+  #changes = 0; // counts changes to the game and to movesAhead, so a stale request can be skipped
+  #searches = 0; // how many requests are waiting or running, for the thinking orb
+  #bar = null; // the control bar's parts, once mounted
+
+  constructor(config = {}) {
+    for (const name of ["getMoves", "getNextState", "getStateScore"]) {
+      if (typeof config[name] !== "function") {
+        throw new TypeError(`MinnieMax: config.${name} must be a function. See the README for what it gets and returns.`);
       }
-    });
-    this.movesAhead = config.initialMovesAhead;
-    this.history = [{ state: config.initialState, player: 1 }];
-    this._loadStoredHistory();
-    this._addMarkup();
-    this._addStyles();
-    this._addEventListeners();
-    if (this.onReady) {
-      this.onReady({ minnie: this });
     }
+
+    this.getMoves = config.getMoves;
+    this.getNextState = config.getNextState;
+    this.getStateScore = config.getStateScore;
+    this.isGameOver = config.isGameOver || (() => false);
+    this.getStateKey = config.getStateKey || null;
+    this.isValidState = config.isValidState || null;
+    this.timeLimit = config.timeLimit || 0;
+    this.initialState = config.initialState;
+    this.localStorageKey = config.localStorageKey || null;
+    this.onChange = config.onChange || null;
+    this.el = config.el || null;
+    // initialMovesAhead is the version 3 name, still read so an old config keeps its depth.
+    this.movesAhead = config.movesAhead ?? config.initialMovesAhead ?? 4;
+    this.history = this.#load() || [this.#firstStep()];
+
+    if (this.el) this.#mount();
+    if (config.onReady) config.onReady({ minnie: this });
+    this.#announce();
   }
 
-  getScoredMoves(state, player) {
-    const orb = this.el && this.el.shadowRoot && this.el.shadowRoot.querySelector(".thinking-orb");
-    const thinkingOrb = orb ? orb.classList : { add() {}, remove() {} };
-    thinkingOrb.add("active");
-    // Let the page paint the orb before the search holds up the thread.
-    const nextFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => fn();
-    if (this.mode === "minimax") {
-      return new Promise((resolve) => {
-        nextFrame(() => {
-          setTimeout(() => {
-            // Through the prototype, so a plain object holding the config works too.
-            const scoredMoves = MinnieMax.prototype._minimaxScores.call(this, state, player);
-            thinkingOrb.remove("active");
-            resolve(scoredMoves);
-          }, 5);
-        });
-      });
-    }
-    return new Promise((resolve) => {
-      nextFrame(() => {
-        setTimeout(() => {
-          const scoredMoves = [];
-          this.getMoves({ minnie: this, state, player }).forEach((move) => {
-            const leafScores = [];
-            const stack = [
-              {
-                state,
-                movesRemaining: this.movesAhead,
-                player,
-                first: true,
-              },
-            ];
-            while (stack.length > 0) {
-              const {
-                state: currState,
-                movesRemaining,
-                player: currPlayer,
-                first,
-              } = stack.pop();
-              if (movesRemaining < 1) {
-                continue;
-              }
-              const nextMoves = first
-                ? [move]
-                : this.getMoves({
-                    minnie: this,
-                    state: currState,
-                    player: currPlayer,
-                  });
-              for (const nextMove of nextMoves) {
-                const { state: nextState, player: nextPlayer } =
-                  this.getNextState({
-                    minnie: this,
-                    state: currState,
-                    player: currPlayer,
-                    move: nextMove,
-                  });
-                const isTerminal =
-                  movesRemaining === 1 ||
-                  this.isGameOver({ minnie: this, state: nextState });
-                if (isTerminal) {
-                  const myScore = this.getStateScore({
-                    minnie: this,
-                    state: nextState,
-                    player,
-                    movesRemaining: movesRemaining - 1,
-                    currPlayer,
-                  });
-                  const oppScore = this.getStateScore({
-                    minnie: this,
-                    state: nextState,
-                    player: player === 1 ? 2 : 1,
-                    movesRemaining: movesRemaining - 1,
-                    currPlayer,
-                  });
-                  leafScores.push(myScore - oppScore);
-                } else {
-                  stack.push({
-                    state: nextState,
-                    movesRemaining: movesRemaining - 1,
-                    player: nextPlayer,
-                    first: false,
-                  });
-                }
-              }
-            }
-            const score =
-              leafScores.length > 0
-                ? leafScores.reduce((sum, s) => sum + s, 0) / leafScores.length
-                : 0;
-            scoredMoves.push({ move, score });
-          });
-          thinkingOrb.remove("active");
-          resolve(scoredMoves.sort((a, b) => (a.score <= b.score ? 1 : -1)));
-        }, 5);
-      });
-    });
+  /** How many moves (counting both players) to look ahead: a whole number, 1 or more. */
+  get movesAhead() {
+    return this.#movesAhead;
   }
 
+  set movesAhead(n) {
+    const whole = Math.floor(Number(n));
+    if (!(whole >= 1)) throw new RangeError(`MinnieMax: movesAhead must be 1 or more, not ${JSON.stringify(n)}.`);
+    if (whole === this.#movesAhead) return;
+    this.#movesAhead = whole;
+    this.#changes++;
+    this.#render();
+  }
+
+  /** The step the game is at now: { state, player }, where player moves next. */
   getState() {
     return this.history[this.history.length - 1];
   }
 
-  /* Minimax with alpha-beta pruning. A position's value is always from the
-     asking player's side: they take the highest, their opponent the lowest.
-     Who moves next comes from getNextState, so games with extra turns work. */
-  _minimaxScores(state, player) {
-    const opponent = player === 1 ? 2 : 1;
-    const memo = this.getStateKey ? new Map() : null;
-    const leaf = (leafState, movesRemaining, currPlayer) =>
-      this.getStateScore({ minnie: this, state: leafState, player, movesRemaining, currPlayer }) -
-      this.getStateScore({ minnie: this, state: leafState, player: opponent, movesRemaining, currPlayer });
-    const isOver = (s) => (this.isGameOver ? this.isGameOver({ minnie: this, state: s }) : false);
+  /** Add a step (after a move, usually), save, and fire onChange. */
+  pushState(state, player) {
+    this.history.push({ state, player: checkPlayer(player) });
+    this.#gameChanged();
+  }
 
-    const value = (s, toMove, movesRemaining, alpha, beta, mover) => {
-      if (movesRemaining < 1 || isOver(s)) {
-        return leaf(s, movesRemaining, mover);
+  /** Swap the current step for another (to fix the board or hand over the turn), save, and fire onChange. */
+  replaceState(state, player) {
+    this.history[this.history.length - 1] = { state, player: checkPlayer(player) };
+    this.#gameChanged();
+  }
+
+  /** Go back one step, as the Undo Move button does. Returns false when there was nothing to undo. */
+  undo() {
+    if (this.history.length < 2) return false;
+    this.history.pop();
+    this.#gameChanged();
+    return true;
+  }
+
+  /** Start again from initialState, as the New Game button does. */
+  newGame() {
+    this.history = [this.#firstStep()];
+    this.#gameChanged();
+  }
+
+  /**
+   * Every legal move for the player to move, each with its score, best first:
+   * a Promise of [{ move, score, depth }]. With no arguments it scores the current step.
+   * A finished game has no moves, so it resolves to []. If the game (or movesAhead) changes
+   * before the search starts, the search is skipped and it resolves to null: ask again then.
+   */
+  getScoredMoves(state, player) {
+    if (arguments.length === 0) ({ state, player } = this.getState());
+    try {
+      checkPlayer(player);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const asked = this.#changes;
+    this.#thinking(+1);
+    return new Promise((resolve, reject) => {
+      afterPaint(() => {
+        try {
+          resolve(asked === this.#changes ? this.#search(state, player) : null);
+        } catch (error) {
+          reject(error);
+        } finally {
+          this.#thinking(-1);
+        }
+      });
+    });
+  }
+
+  /* ---------- thinking ---------- */
+
+  #search(state, player) {
+    if (this.isGameOver({ minnie: this, state })) return [];
+    const moves = this.getMoves({ minnie: this, state, player });
+    if (moves.length === 0) return [];
+    const goal = this.#movesAhead;
+    const deadline = this.timeLimit > 0 ? now() + this.timeLimit : Infinity;
+    // With a time limit, look 1 move ahead, then 2, and so on, keeping the deepest
+    // answer that finished in time. Without one, go straight to the full depth.
+    const deepening = deadline !== Infinity;
+    const search = this.#minimaxSearch(state, player, deepening);
+    let scores = null;
+    let depth = deepening ? 1 : goal;
+    for (; depth <= goal; depth++) {
+      try {
+        // The first pass always finishes, so there's always an answer.
+        const pass = search(moves, depth, scores ? deadline : Infinity);
+        scores = pass.scores;
+        if (!pass.cut) break; // every line ended before this depth: looking further changes nothing
+      } catch (error) {
+        if (error !== OUT_OF_TIME) throw error;
+        depth--;
+        break;
       }
-      const moves = this.getMoves({ minnie: this, state: s, player: toMove });
-      if (moves.length === 0) {
-        return leaf(s, movesRemaining, mover);
+    }
+    depth = Math.min(depth, goal);
+    return moves
+      .map((move, order) => ({ move, score: scores[order], depth, order }))
+      .sort((a, b) => b.score - a.score || a.order - b.order) // best first; ties keep getMoves' order
+      .map(({ move, score, depth }) => ({ move, score, depth }));
+  }
+
+  /** A finished position's score, from `player`'s side: their score minus the opponent's. */
+  #scorer(player) {
+    const opponent = player === 1 ? 2 : 1;
+    const minnie = this;
+    // currPlayer is the version 3 name for lastPlayer, still passed so old scorers work.
+    return (state, movesRemaining, lastPlayer) =>
+      this.getStateScore({ minnie, state, player, movesRemaining, lastPlayer, currPlayer: lastPlayer }) -
+      this.getStateScore({ minnie, state, player: opponent, movesRemaining, lastPlayer, currPlayer: lastPlayer });
+  }
+
+  /* Minimax with alpha-beta pruning. Values are always from the asking player's side: they
+     take the highest, their opponent the lowest. Who moves next comes from getNextState,
+     so extra turns work. Every move at the top gets a full search, so every score is exact
+     for the depth, not just the best one. With getStateKey, a position reached again is
+     looked up rather than searched; when deepening, the move that was best there on the
+     shallower pass is tried first, which lets the pruning skip far more. (Without deepening
+     that ordering costs more than it saves, so it's left out.) */
+  #minimaxSearch(rootState, player, deepening) {
+    const score = this.#scorer(player);
+    const memo = this.getStateKey ? new Map() : null; // "key|movesRemaining" → { value, bound }
+    const bestFirst = this.getStateKey && deepening ? new Map() : null; // "key" → index of the best move found there
+    const minnie = this;
+    let deadline = Infinity;
+    let cut = false;
+
+    const value = (state, toMove, movesRemaining, alpha, beta, lastPlayer) => {
+      if (movesRemaining < 1) {
+        // Only deepening needs to know whether the game went on past here.
+        if (deepening && !cut && !this.isGameOver({ minnie, state })) cut = true;
+        return score(state, movesRemaining, lastPlayer);
       }
-      let key;
+      if (this.isGameOver({ minnie, state })) return score(state, movesRemaining, lastPlayer);
+      const moves = this.getMoves({ minnie, state, player: toMove });
+      if (moves.length === 0) return score(state, movesRemaining, lastPlayer);
+      if (deadline !== Infinity && now() > deadline) throw OUT_OF_TIME;
+
+      let key, memoKey;
       if (memo) {
-        key = this.getStateKey({ minnie: this, state: s, player: toMove }) + "|" + movesRemaining;
-        const seen = memo.get(key);
+        key = this.getStateKey({ minnie, state, player: toMove });
+        memoKey = key + "|" + movesRemaining;
+        const seen = memo.get(memoKey);
         if (seen) {
+          if (seen.cut) cut = true;
           if (seen.bound === 0) return seen.value;
           if (seen.bound > 0) alpha = Math.max(alpha, seen.value);
           else beta = Math.min(beta, seen.value);
           if (alpha >= beta) return seen.value;
         }
       }
+
       const alpha0 = alpha;
       const beta0 = beta;
       const maximizing = toMove === player;
+      let first = bestFirst ? bestFirst.get(key) ?? 0 : 0;
+      if (first >= moves.length) first = 0;
+      const cutAbove = cut;
+      cut = false;
       let best = maximizing ? -Infinity : Infinity;
-      for (const move of moves) {
-        const next = this.getNextState({ minnie: this, state: s, player: toMove, move });
+      let bestIndex = first;
+      for (let i = 0; i < moves.length; i++) {
+        // The move that was best here before goes first; the rest follow in order.
+        const index = i === 0 ? first : i <= first ? i - 1 : i;
+        const next = this.getNextState({ minnie, state, player: toMove, move: moves[index] });
         const v = value(next.state, next.player, movesRemaining - 1, alpha, beta, toMove);
-        if (maximizing) {
-          if (v > best) best = v;
-          if (best > alpha) alpha = best;
-        } else {
-          if (v < best) best = v;
-          if (best < beta) beta = best;
+        if (maximizing ? v > best : v < best) {
+          best = v;
+          bestIndex = index;
         }
+        if (maximizing) alpha = Math.max(alpha, best);
+        else beta = Math.min(beta, best);
         if (alpha >= beta) break;
       }
+
       if (memo) {
-        // 0: exact; 1: at least this much (cut off high); -1: at most this much (cut off low).
-        const bound = best <= alpha0 ? -1 : best >= beta0 ? 1 : 0;
-        memo.set(key, { value: best, bound });
+        // bound 0: exact; 1: at least this much (cut off high); -1: at most this much (cut off low).
+        // cut: some line below here stopped at the depth rather than at the end of the game.
+        memo.set(memoKey, { value: best, bound: best <= alpha0 ? -1 : best >= beta0 ? 1 : 0, cut });
+        if (bestFirst) bestFirst.set(key, bestIndex);
       }
+      cut = cut || cutAbove;
       return best;
     };
 
-    const scoredMoves = this.getMoves({ minnie: this, state, player }).map((move, order) => {
-      const next = this.getNextState({ minnie: this, state, player, move });
-      const score = value(next.state, next.player, this.movesAhead - 1, -Infinity, Infinity, player);
-      return { move, score, order };
-    });
-    // Best first; equal scores keep the order getMoves gave them.
-    scoredMoves.sort((a, b) => b.score - a.score || a.order - b.order);
-    return scoredMoves.map(({ move, score }) => ({ move, score }));
-  }
-
-  pushState(state, player) {
-    this.history.push({ state, player });
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    const key = this.localStorageKey;
-    const quotaExceededError = "QuotaExceededError";
-    try {
-      localStorage.setItem(key, JSON.stringify(this.history));
-    } catch (e) {
-      if (e.name === quotaExceededError) {
-        while (this.history.length > 0) {
-          this.history.shift();
-          try {
-            localStorage.setItem(key, JSON.stringify(this.history));
-            break;
-          } catch (e2) {
-            if (e2.name !== quotaExceededError) {
-              throw e2;
-            }
-          }
-        }
-      } else {
-        throw e;
-      }
-    }
-  }
-
-  _addEventListeners() {
-    const root = this.el.shadowRoot;
-    const listeners = {
-      down: "decreaseMovesAhead",
-      reset: "newGame",
-      undo: "popState",
-      up: "increaseMovesAhead",
-    };
-    Object.entries(listeners).forEach(([key, fn]) => {
-      root.querySelector(`.${key}`).addEventListener("click", () => {
-        this[`_${fn}`]();
+    return (moves, depth, passDeadline) => {
+      deadline = passDeadline;
+      cut = false;
+      const scores = moves.map((move) => {
+        const next = this.getNextState({ minnie, state: rootState, player, move });
+        return value(next.state, next.player, depth - 1, -Infinity, Infinity, player);
       });
-    });
+      return { scores, cut };
+    };
   }
 
-  _addMarkup() {
-    this.el.attachShadow({ mode: "open" });
-    this.el.shadowRoot.innerHTML = `
-      <div class="think-x-moves-ahead">
-        <div>Think</div>
-        <div class="number">
-          <div class="up">&#9650;</div>
-          <div class="value">${this.movesAhead}</div>
-          <div class="down">&#9660;</div>
-        </div>
-        <div>moves ahead:</div>
-        <div class="thinking-orb"></div>
-      </div>
-      <div class="buttons">
-        <div class="reset">New Game</div>
-        <div class="undo">Undo Move</div>
-      </div>
-    `;
+  #thinking(change) {
+    this.#searches += change;
+    if (!this.#bar) return;
+    const busy = this.#searches > 0;
+    this.#bar.orb.classList.toggle("active", busy);
+    this.el.setAttribute("aria-busy", String(busy));
   }
 
-  _addStyles() {
-    this.el.shadowRoot.innerHTML += `
-      <style>
-        :host {
-          display: block;
-        }
+  /* ---------- the game history ---------- */
 
-        .think-x-moves-ahead {
-          align-items: center;
-          color: var(--hl-text, #3a4552);
-          display: flex;
-          flex-direction: row;
-          font-size: 16px;
-          gap: 12px;
-          justify-content: center;
-          margin: 24px auto 16px;
-          user-select: none;
-        }
-
-        /* The ▲ N ▼ stepper. */
-        .number {
-          background: var(--hl-surface, #fff);
-          border: 1px solid var(--hl-line-strong, #c5ccd3);
-          border-radius: var(--hl-radius, 8px);
-          box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
-          display: flex;
-          flex-direction: column;
-          overflow: hidden;
-          user-select: none;
-          width: 52px;
-        }
-
-        .up, .down {
-          align-items: center;
-          color: var(--hl-muted, #66717d);
-          cursor: pointer;
-          display: flex;
-          font-size: 10px;
-          height: 24px;
-          justify-content: center;
-          transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
-        }
-
-        .up:hover, .down:hover {
-          background: var(--hl-surface-2, #f5f7f9);
-          color: var(--hl-ink, #1c2530);
-        }
-
-        .up:active, .down:active {
-          background: var(--hl-surface-3, #eceff3);
-        }
-
-        .value {
-          border-bottom: 1px solid var(--hl-line, #dde2e7);
-          border-top: 1px solid var(--hl-line, #dde2e7);
-          color: var(--hl-ink, #1c2530);
-          font-size: 28px;
-          font-variant-numeric: tabular-nums;
-          font-weight: 600;
-          line-height: 44px;
-          text-align: center;
-        }
-
-        /* Glows and swirls while the AI is thinking. */
-        .thinking-orb {
-          background: var(--hl-surface-3, #eceff3);
-          border-radius: 50%;
-          flex: none;
-          height: 36px;
-          overflow: hidden;
-          position: relative;
-          transition: background-color 0.6s ease, transform 0.6s ease;
-          width: 36px;
-        }
-
-        .thinking-orb::before {
-          animation: swirl 3s linear infinite paused;
-          background: conic-gradient(from 0deg, var(--hl-accent, #36658c), var(--hl-accent-press, #244a6a), var(--hl-accent-hover, #2d5677), var(--hl-accent, #36658c));
-          border-radius: 50%;
-          content: "";
-          inset: 0;
-          opacity: 0;
-          pointer-events: none;
-          position: absolute;
-          transition: opacity 0.6s ease;
-        }
-
-        .thinking-orb.active {
-          animation: pulse 3s ease-in-out infinite;
-          background: var(--hl-accent, #36658c);
-        }
-
-        .thinking-orb.active::before {
-          animation-play-state: running;
-          opacity: 0.6;
-        }
-
-        @keyframes swirl {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-
-        @keyframes pulse {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.08); }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .thinking-orb.active,
-          .thinking-orb::before {
-            animation: none;
-          }
-        }
-
-        /* New Game / Undo Move, as plain Hatchlings buttons. */
-        .buttons {
-          align-items: center;
-          display: flex;
-          gap: 8px;
-          justify-content: center;
-          margin: 0 auto 24px;
-          user-select: none;
-        }
-
-        .buttons > div {
-          align-items: center;
-          background: var(--hl-surface, #fff);
-          border: 1px solid var(--hl-line-strong, #c5ccd3);
-          border-radius: var(--hl-radius, 8px);
-          box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
-          color: var(--hl-text, #3a4552);
-          cursor: pointer;
-          display: inline-flex;
-          font-size: 14px;
-          font-weight: 500;
-          height: 34px;
-          padding: 0 14px;
-          transition: background-color var(--hl-ease, 140ms ease);
-        }
-
-        .buttons > div:hover {
-          background: var(--hl-surface-2, #f5f7f9);
-        }
-
-        .buttons > div:active {
-          background: var(--hl-surface-3, #eceff3);
-          box-shadow: none;
-        }
-      </style>
-    `;
+  #firstStep() {
+    return { state: copy(this.initialState), player: 1 };
   }
 
-  _decreaseMovesAhead() {
-    if (this.movesAhead > 1) {
-      this.movesAhead--;
-      this.el.shadowRoot.querySelector(".value").innerHTML = this.movesAhead;
-      this._onChange();
+  #gameChanged() {
+    this.#changes++;
+    this.#save();
+    this.#render();
+    this.#announce();
+  }
+
+  #announce() {
+    if (this.onChange) this.onChange({ minnie: this });
+  }
+
+  /** The saved game, without any steps that don't make sense; null if there's nothing to use. */
+  #load() {
+    let saved;
+    try {
+      saved = this.localStorageKey && JSON.parse(localStorage.getItem(this.localStorageKey));
+    } catch (error) {
+      return null; // no storage here, or a save that isn't JSON
     }
-  }
-
-  _increaseMovesAhead() {
-    this.movesAhead++;
-    this.el.shadowRoot.querySelector(".value").innerHTML = this.movesAhead;
-    this._onChange();
-  }
-
-  _loadStoredHistory() {
-    const storedHistory =
-      typeof localStorage !== "undefined" && localStorage.getItem(this.localStorageKey);
-    if (storedHistory) {
-      let storedHistoryParsed;
+    if (!Array.isArray(saved)) return null;
+    const steps = saved.filter((step) => {
+      if (!step || typeof step !== "object" || !("state" in step) || (step.player !== 1 && step.player !== 2)) return false;
+      if (!this.isValidState) return true;
       try {
-        storedHistoryParsed = JSON.parse(storedHistory);
-      } catch (e) {}
-      if (storedHistoryParsed) {
-        this.history = storedHistoryParsed;
+        return !!this.isValidState({ minnie: this, state: step.state, player: step.player });
+      } catch (error) {
+        return false;
+      }
+    });
+    return steps.length > 0 ? steps : null;
+  }
+
+  /** Saves the history; when it's too big to fit, the oldest steps are left out of the save. */
+  #save() {
+    if (!this.localStorageKey) return;
+    for (let steps = this.history; steps.length > 0; steps = steps.slice(1)) {
+      try {
+        localStorage.setItem(this.localStorageKey, JSON.stringify(steps));
+        return;
+      } catch (error) {
+        if (!isQuotaError(error)) return; // no storage here (private mode, Node): play on unsaved
       }
     }
   }
 
-  _newGame() {
-    this.history = [{ state: this.initialState, player: 1 }];
-    this._updateLocalStorage();
+  /* ---------- the control bar ---------- */
+
+  #mount() {
+    const root = this.el.shadowRoot || this.el.attachShadow({ mode: "open" });
+    root.innerHTML = CONTROL_BAR;
+    this.#bar = {
+      value: root.querySelector(".value"),
+      down: root.querySelector(".down"),
+      undo: root.querySelector(".undo"),
+      orb: root.querySelector(".thinking-orb"),
+    };
+    root.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button || button.disabled) return;
+      if (button.classList.contains("up") || button.classList.contains("down")) {
+        this.movesAhead += button.classList.contains("up") ? 1 : -1;
+        this.#announce();
+      } else if (button.classList.contains("reset")) {
+        this.newGame();
+      } else if (button.classList.contains("undo")) {
+        this.undo();
+      }
+    });
+    this.#render();
   }
 
-  _onChange() {
-    if (this.onChange) {
-      this.onChange({ minnie: this });
-    }
-  }
-
-  _popState() {
-    if (this.history.length < 2) {
-      return;
-    }
-    this.history.pop();
-    this._updateLocalStorage();
-  }
-
-  _updateLocalStorage() {
-    this._onChange();
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(this.localStorageKey, JSON.stringify(this.history));
-    }
+  #render() {
+    if (!this.#bar) return;
+    this.#bar.value.textContent = this.#movesAhead;
+    this.#bar.down.disabled = this.#movesAhead <= 1;
+    this.#bar.undo.disabled = this.history.length < 2;
   }
 }
+
+/* ---------- helpers ---------- */
+
+const OUT_OF_TIME = Symbol("out of time");
+
+const now = () => (typeof performance === "object" ? performance.now() : Date.now());
+
+function checkPlayer(player) {
+  if (player !== 1 && player !== 2) throw new TypeError(`MinnieMax: player must be 1 or 2, not ${JSON.stringify(player)}.`);
+  return player;
+}
+
+/** A copy of a state, so a game that changes its states in place can't change initialState. */
+function copy(state) {
+  if (state === undefined) return state;
+  return typeof structuredClone === "function" ? structuredClone(state) : JSON.parse(JSON.stringify(state));
+}
+
+function isQuotaError(error) {
+  return !!error && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED" || error.code === 22);
+}
+
+/** Runs fn once the page has had a chance to paint (so the thinking orb shows before a long search). */
+function afterPaint(fn) {
+  const visible = typeof document === "object" && !document.hidden;
+  if (visible && typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(fn, 0));
+  else setTimeout(fn, 0);
+}
+
+const ARROW = '<svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M5 0 10 6H0z" fill="currentColor"/></svg>';
+
+const CONTROL_BAR = `
+  <style>
+    :host {
+      display: block;
+    }
+
+    button {
+      -webkit-tap-highlight-color: transparent;
+      background: none;
+      border: 0;
+      color: inherit;
+      cursor: pointer;
+      font: inherit;
+      margin: 0;
+      padding: 0;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--hl-accent, #36658c);
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      cursor: default;
+      opacity: 0.45;
+    }
+
+    .think-x-moves-ahead {
+      align-items: center;
+      color: var(--hl-text, #3a4552);
+      display: flex;
+      font-size: 16px;
+      gap: 12px;
+      justify-content: center;
+      margin: 24px auto 16px;
+      user-select: none;
+    }
+
+    /* The ▲ N ▼ stepper. */
+    .number {
+      background: var(--hl-surface, #fff);
+      border: 1px solid var(--hl-line-strong, #c5ccd3);
+      border-radius: var(--hl-radius, 8px);
+      box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      width: 52px;
+    }
+
+    .up,
+    .down {
+      align-items: center;
+      color: var(--hl-muted, #66717d);
+      display: flex;
+      height: 24px;
+      justify-content: center;
+      transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
+    }
+
+    .down svg {
+      transform: rotate(180deg);
+    }
+
+    .up:focus-visible,
+    .down:focus-visible {
+      outline-offset: -2px;
+    }
+
+    .up:not(:disabled):hover,
+    .down:not(:disabled):hover {
+      background: var(--hl-surface-2, #f5f7f9);
+      color: var(--hl-ink, #1c2530);
+    }
+
+    .up:not(:disabled):active,
+    .down:not(:disabled):active {
+      background: var(--hl-surface-3, #eceff3);
+    }
+
+    .value {
+      border-bottom: 1px solid var(--hl-line, #dde2e7);
+      border-top: 1px solid var(--hl-line, #dde2e7);
+      color: var(--hl-ink, #1c2530);
+      font-size: 28px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      line-height: 44px;
+      text-align: center;
+    }
+
+    /* Glows and swirls while the engine is thinking. */
+    .thinking-orb {
+      background: var(--hl-surface-3, #eceff3);
+      border-radius: 50%;
+      flex: none;
+      height: 36px;
+      overflow: hidden;
+      position: relative;
+      transition: background-color 0.6s ease, transform 0.6s ease;
+      width: 36px;
+    }
+
+    .thinking-orb::before {
+      animation: swirl 3s linear infinite paused;
+      background: conic-gradient(from 0deg, var(--hl-accent, #36658c), var(--hl-accent-press, #244a6a), var(--hl-accent-hover, #2d5677), var(--hl-accent, #36658c));
+      border-radius: 50%;
+      content: "";
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      position: absolute;
+      transition: opacity 0.6s ease;
+    }
+
+    .thinking-orb.active {
+      animation: pulse 3s ease-in-out infinite;
+      background: var(--hl-accent, #36658c);
+    }
+
+    .thinking-orb.active::before {
+      animation-play-state: running;
+      opacity: 0.6;
+    }
+
+    @keyframes swirl {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .thinking-orb.active,
+      .thinking-orb::before {
+        animation: none;
+      }
+    }
+
+    /* New Game and Undo Move. */
+    .buttons {
+      align-items: center;
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin: 0 auto 24px;
+      user-select: none;
+    }
+
+    .buttons button {
+      align-items: center;
+      background: var(--hl-surface, #fff);
+      border: 1px solid var(--hl-line-strong, #c5ccd3);
+      border-radius: var(--hl-radius, 8px);
+      box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
+      color: var(--hl-text, #3a4552);
+      display: inline-flex;
+      font-size: 14px;
+      font-weight: 500;
+      height: 34px;
+      padding: 0 14px;
+      transition: background-color var(--hl-ease, 140ms ease);
+    }
+
+    .buttons button:not(:disabled):hover {
+      background: var(--hl-surface-2, #f5f7f9);
+    }
+
+    .buttons button:not(:disabled):active {
+      background: var(--hl-surface-3, #eceff3);
+      box-shadow: none;
+    }
+  </style>
+  <div class="think-x-moves-ahead" part="depth">
+    <span>Think</span>
+    <div class="number" role="group" aria-label="Moves to look ahead">
+      <button type="button" class="up" part="button" aria-label="Look one more move ahead">${ARROW}</button>
+      <output class="value" part="value"></output>
+      <button type="button" class="down" part="button" aria-label="Look one move less ahead">${ARROW}</button>
+    </div>
+    <span>moves ahead:</span>
+    <div class="thinking-orb" part="orb" aria-hidden="true"></div>
+  </div>
+  <div class="buttons">
+    <button type="button" class="reset" part="button">New Game</button>
+    <button type="button" class="undo" part="button">Undo Move</button>
+  </div>
+`;
 
 if (typeof module === "object" && module.exports) {
   module.exports = MinnieMax;

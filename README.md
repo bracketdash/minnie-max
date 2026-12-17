@@ -4,29 +4,9 @@ A minimalist JavaScript look-ahead engine and control bar for two-player, turn-b
 
 ![Minnie Max](./logo.png)
 
-One file, no dependencies, no build step. It works as a plain `<script>` and in Node.
+**[Try it and read the guide on the MinnieMax site.](https://bracketdash.github.io/minnie-max/)**
 
-## What's new in version 3
-
-**A second way to choose moves: `mode: "minimax"`.** It assumes both players play their best, so a move is only as good as the opponent's best reply to it.
-
-|  | `"average"` (the default) | `"minimax"` (new) |
-| --- | --- | --- |
-| How a move is scored | Plays out every line of play to the depth and averages the scores at the end | Each player picks their best move at every step; the score is what's left after best play on both sides |
-| Strengths | Forgiving of a rough scoring function; good at "usually works out" moves | Never walks into a forced loss it can see; looking far enough ahead, it plays perfectly |
-| Weakness | Can rank a move that hands the opponent a win above a safe one, if most replies to it go well | Trusts the scoring function at the edge of its look-ahead, so a rough one can mislead it |
-| Speed | Visits every line of play | Skips lines that can't change the answer (alpha-beta pruning), and with `getStateKey` works out each position once |
-
-The default is unchanged, so apps written for version 2 behave exactly as before. To switch, add `mode: "minimax"` to the config; the same `getStateScore` works in both modes.
-
-Also new:
-
-- **`getStateKey`** (optional, minimax only) names a position, so one reached by different move orders is worked out once.
-- **Every top-level score is exact** in minimax mode (not just the best one), so an app can label each move: win, lose, draw or how good.
-- **Extra turns** work: the engine always follows the player `getNextState` hands back, in both modes.
-- **Node**: `require("./minnie-max.js")`. The engine runs without a page (see [Without a page](#without-a-page)).
-- **`MinnieMax.version`** gives the version, such as `"3.0.1"`.
-- **Styling** picks up the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when they're there, with neutral fallbacks when they aren't. Light and dark themes both work.
+One file, no dependencies, no build step. It works as a plain `<script>` and in Node. Open [`demo.html`](./demo.html) for a complete, small game: Tic-Tac-Toe with the best move highlighted and every square labeled win, draw or lose.
 
 ## Getting started
 
@@ -35,98 +15,121 @@ Also new:
 <script src="minnie-max.js"></script>
 <script>
   new MinnieMax({
-    el: document.querySelector(".minniemax"),
-    localStorageKey: "my-game",
-    initialMovesAhead: 4,
-    initialState: { /* your starting position */ },
+    el: document.querySelector(".minniemax"), // where the control bar goes
+    localStorageKey: "my-game",               // where the game is saved
+    movesAhead: 4,
+
+    // The rules. Player 1 moves first.
+    initialState: { /* your starting position, as plain data */ },
     getMoves: ({ state, player }) => [ /* every legal move */ ],
     getNextState: ({ state, player, move }) => ({ state: nextState, player: nextPlayer }),
-    getStateScore: ({ state, player }) => 0, // higher is better for `player`
+    getStateScore: ({ state, player }) => 0, // how good this is for `player`
     isGameOver: ({ state }) => false,
+
+    // Runs at the start and after every change: draw the board, then ask for advice.
     onChange: ({ minnie }) => {
-      const { state, player } = minnie.getState();
-      // draw the board, then ask for advice:
-      minnie.getScoredMoves(state, player).then((moves) => { /* moves[0].move is the best */ });
+      draw(minnie.getState());
+      minnie.getScoredMoves().then((moves) => {
+        if (moves && moves.length) highlight(moves[0].move); // moves[0] is the best
+      });
     },
   });
 </script>
 ```
 
-Player 1 moves first. States are saved with `JSON.stringify`, so keep them to plain data.
+When a player moves, work out the next step and push it: `minnie.pushState(next.state, next.player)`. That saves the game and runs `onChange` again.
+
+## How it thinks
+
+MinnieMax plays minimax: it assumes both players pick their best move at every step, so a move is worth what's left after the opponent's best reply. Your `getStateScore` scores the positions where it stops looking (the game is over, or it has looked `movesAhead` moves ahead). It scores each one as the player's score minus their opponent's.
+
+Every move gets a full search, so every score is exact for the depth, not just the best one. An app can label each move as a win, a loss, a draw, or how good. Alpha-beta pruning skips lines that can't change a score.
+
+Four things make it smarter or faster:
+
+- **Prefer quick wins.** `getStateScore` gets `movesRemaining`, the look-ahead left when the game ended. Add it to a win's score so a win in two beats a win in six.
+- **List likely good moves first** in `getMoves` (the center first, captures first). Pruning skips more that way, and equal scores keep your order.
+- **Name positions with `getStateKey`**, so a position reached by different move orders is worked out once.
+- **Set a `timeLimit`** for games where looking far ahead can take a while. MinnieMax then looks 1 move ahead, then 2, then 3, and keeps the deepest answer it finished in time. That also lets it try the best move from the shallower pass first, which often makes the whole search several times faster.
 
 ## API
 
 ### `new MinnieMax(config)`
 
-**Config object properties:**
+The rules:
 
-- `el`:  
-  Required. Element the control bar is drawn in (inside a shadow root).
+| Config | | |
+| --- | --- | --- |
+| `getMoves({ minnie, state, player })` | required | Every legal move for `player`, as an array. A move can be anything: a number, a string, an object. |
+| `getNextState({ minnie, state, player, move })` | required | `{ state, player }` after the move: the new state, and who moves next. Give the same player back for an extra turn. If a turn is split into steps that different players decide (in Quarto, one player picks the piece and the other places it), name each step's decider. |
+| `getStateScore({ minnie, state, player, movesRemaining, lastPlayer })` | required | How good `state` is for `player`, as a number; higher is better. `lastPlayer` made the move that led here. |
+| `isGameOver({ minnie, state })` | | `true` once the game is over. Without it, the game ends when the player to move has no moves. |
+| `initialState` | | The position a new game starts from. Required for the control bar; `minnie.initialState` can be changed later, to start a different variant. |
+| `getStateKey({ minnie, state, player })` | | A string that names the position with `player` to move, such as `state.board.join("") + player`. Two positions with the same key must play out the same. |
 
-- `localStorageKey`:  
-  Required. Key to use for localStorage.
+The rest:
 
-- `initialMovesAhead`:  
-  Required. How many moves (turns, counting both players) to look ahead. Players can change it with the control bar; it's `minnie.movesAhead` after that.
+| Config | Default | |
+| --- | --- | --- |
+| `el` | none | The element the control bar is drawn in (inside a shadow root). Leave it out for no control bar. |
+| `localStorageKey` | none | Where the game history is saved. Leave it out to save nothing. |
+| `movesAhead` | `4` | How many moves (turns, counting both players) to look ahead. Players can change it with the control bar. |
+| `timeLimit` | none | Milliseconds a search may take before settling for a shallower answer. |
+| `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
+| `onChange({ minnie })` | | Runs once at the start, then after every change to the game or to `movesAhead`, from your code or from the control bar. Draw everything here. |
+| `onReady({ minnie })` | | Runs once, after the saved game is loaded and the control bar is drawn, before the first `onChange`. |
 
-- `initialState`:  
-  Required. The starting game state, used for a new game. You can change `minnie.initialState` later (to start a different variant, for example).
+### Asking for advice
 
-- `getMoves({ minnie, state, player })`:  
-  Required. Returns an array of all legal moves for the given player and state. In minimax mode, listing the likeliest good moves first makes pruning faster; equal scores keep this order.
+**`getScoredMoves(state, player)`** returns a Promise of every legal move with its score, best first: `[{ move, score, depth }]`. `depth` is how far it looked, which is less than `movesAhead` when the `timeLimit` ran out or the game always ends sooner.
 
-- `getNextState({ minnie, state, player, move })`:  
-  Required. Returns `{ state, player }` after applying the move: the new state and who moves next (the same player for an extra turn). In minimax mode this must be the player who really decides the next move, since the search picks the best move for them. If a turn is split into steps that different players decide (in Quarto, one player gives a piece and the other places it), name each step's decider.
+- With no arguments, it scores the current step.
+- A finished game has no moves to suggest, so it gets `[]`.
+- If the game or `movesAhead` changes before the search starts, the search is skipped and it gets `null`. Ignore that answer; `onChange` asks again for the new position.
+- If one of your functions throws, the Promise rejects with that error.
+- The thinking orb in the control bar glows until it's done.
 
-- `getStateScore({ minnie, state, player, movesRemaining, currPlayer })`:  
-  Required. Returns a numeric score for the given state from the given player's side. The engine scores a position as this player's score minus their opponent's. `movesRemaining` is how much look-ahead was left when the position was reached: add it to a win's score to prefer quicker wins. `currPlayer` is the player who just moved.
+### The game
 
-- `isGameOver({ minnie, state })`:  
-  Required. Returns `true` if the game is over in the given state.
+| | |
+| --- | --- |
+| `getState()` | The current step, `{ state, player }`, with `player` to move. |
+| `pushState(state, player)` | Adds a step, saves, and runs `onChange`. |
+| `replaceState(state, player)` | Swaps the current step for another (to fix the board, or hand over the turn), saves, and runs `onChange`. |
+| `undo()` | Goes back one step, as Undo Move does. Returns `false` if there was nothing to undo. |
+| `newGame()` | Starts again from `initialState`, as New Game does. |
+| `history` | Every step so far, oldest first. Read it freely; change it with the methods above. |
+| `movesAhead` | The current look-ahead. Setting it updates the control bar without running `onChange`. |
+| `MinnieMax.version` | The version, such as `"4.0.0"`. |
 
-- `mode`:  
-  Optional. `"average"` (the default) or `"minimax"`. See [What's new](#whats-new-in-version-3).
+The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
-- `getStateKey({ minnie, state, player })`:  
-  Optional, minimax only. Returns a string that names the position (with `player` to move), such as `state.board.join("") + player`. Two positions with the same key must play out the same.
-
-- `onChange({ minnie })`:  
-  Optional. Fires after a change to `movesAhead` or the game state from the control bar (Think N moves ahead, New Game, Undo Move).
-
-- `onReady({ minnie })`:  
-  Optional. Fires after the control bar has been mounted.
-
-### `getScoredMoves(state, player): Promise<Array<{ move, score }>>`
-
-Returns a Promise that resolves to every legal move for the given state and player, each with a numeric score, best first. The thinking orb in the control bar glows until it resolves.
-
-### `getState(): { state, player }`
-
-Returns the current game state.
-
-### `pushState(state, player)`
-
-Adds the given state and player to the game history and stores it in `localStorage`. It doesn't fire `onChange`, so redraw and ask for new advice yourself afterwards.
-
-### `movesAhead`, `initialState`, `history`
-
-The current look-ahead, the state a new game starts from, and the list of `{ state, player }` steps so far.
-
-### `MinnieMax.version`
-
-The version, such as `"3.0.1"`.
+States are saved with `JSON.stringify`, so keep them to plain data. The control bar takes its colors from the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when the page has them, and neutral ones otherwise. Its parts can also be styled with `::part(button)`, `::part(value)` and `::part(orb)`.
 
 ## Without a page
 
-The control bar needs a page; the engine doesn't. Call `getScoredMoves` on a plain object holding the game's functions:
+Leave out `el` and `localStorageKey`, and the engine runs anywhere, Node included:
 
 ```js
 const MinnieMax = require("./minnie-max.js");
-const engine = { movesAhead: 6, mode: "minimax", getMoves, getNextState, getStateScore, isGameOver };
-MinnieMax.prototype.getScoredMoves.call(engine, state, 1).then((moves) => console.log(moves[0]));
+const engine = new MinnieMax({ movesAhead: 6, getMoves, getNextState, getStateScore, isGameOver });
+engine.getScoredMoves(state, 1).then((moves) => console.log(moves[0]));
 ```
 
-This is how the tests run, and how a game's own tests can check the advice.
+That's how the tests run, and how a game's own tests can check the advice.
+
+## Upgrading from version 3
+
+Most version 3 games run unchanged. To make the most of version 4:
+
+- **`pushState` now runs `onChange`**, and `onChange` runs once at the start. Remove any `minnie.onChange({ minnie })` calls of your own, or the board is drawn twice.
+- **Stale answers are handled for you.** `getScoredMoves` resolves to `null` when the game changed before it started, so a "which request is this" counter can go. Check for `null` instead.
+- **Use the methods instead of reaching in.** `minnie.history[...] = step` becomes `replaceState`. Setting `minnie.movesAhead` now updates the control bar, so code that wrote to the shadow DOM can go. Checks of the saved game in `onReady` can move to `isValidState`.
+- **New names**, though the old ones still work: `movesAhead` for `initialMovesAhead`, and `lastPlayer` for `currPlayer` in `getStateScore`.
+- **The engine on its own** is `new MinnieMax({ ... })` without `el`. `MinnieMax.prototype.getScoredMoves.call(...)` no longer works.
+- **A finished game** gets `[]` from `getScoredMoves`, so you don't need to check `isGameOver` before asking.
+- **A home-made time limit** (like Quixo's) can become `timeLimit`.
+- **The control bar** uses real buttons now: keyboard and screen-reader friendly, with Undo Move and ▼ disabled when they can't do anything. The class names (`.up`, `.down`, `.value`, `.reset`, `.undo`, `.thinking-orb`) are the same.
 
 ## Tests
 
@@ -134,18 +137,19 @@ This is how the tests run, and how a game's own tests can check the advice.
 node test.js
 ```
 
-Checks both modes on small game trees (including one where the average picks a trap and minimax avoids it), solves Nim exactly with and without the position memo, and checks extra turns.
+The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine, the engine with `getStateKey`, and the engine under a time limit. They also solve Nim, and check the time limit, the game history, saving and loading (full storage, no storage, broken saves) and the error messages.
 
 ## Version history
 
-- **3.0.1:** fixes minimax mode on a plain object (the [Without a page](#without-a-page) use), which failed with "_minimaxScores is not a function".
-- **3.0.0:** minimax mode, `getStateKey`, Node support, `MinnieMax.version`, design-system styling, tests.
+- **4.0.0:** adds `timeLimit`, `undo`, `newGame`, `replaceState`, `isValidState` and a `movesAhead` that updates the control bar. Stale requests are skipped, errors reject, and the engine works without `el`. The control bar uses real buttons. Adds `demo.html` and the MinnieMax site.
+- **3.0.1:** fixes the engine on a plain object (the way to use it without a page back then).
+- **3.0.0:** alpha-beta pruning, exact scores for every move, extra turns, `getStateKey`, Node support, `MinnieMax.version`, design-system styling, tests.
 - **2.1.0:** `currPlayer` for `getStateScore`.
-- **2.0.0 and earlier:** the averaging engine and the control bar.
+- **2.0.0 and earlier:** the look-ahead engine and the control bar.
 
 ## Example projects
 
-All part of [Hatchlings](https://github.com/bracketdash/hatchlings), and all in minimax mode:
+All part of [Hatchlings](https://github.com/bracketdash/hatchlings):
 
 - [Boop Helper](https://bracketdash.github.io/hatchlings/apps/boop/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/boop))
 - [Mancala Helper](https://bracketdash.github.io/hatchlings/apps/mancala-helper/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/mancala-helper)): extra turns

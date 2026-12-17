@@ -1,0 +1,499 @@
+/* The MinnieMax site: warm cream and polka-dot red, from Minnie's portrait. */
+:root {
+  color-scheme: light dark;
+  --bg: #fbf3e6;
+  --cream: #f8e6c9;
+  --surface: #fffaf2;
+  --ink: #2b211b;
+  --text: #4a3d33;
+  --muted: #7a6a5c;
+  --line: #ead9bf;
+  --red: #c4472c;
+  --red-press: #a53a23;
+  --red-soft: #f6d9cc;
+  --win: #2f7d4f;
+  --lose: #b23a2a;
+  --code-bg: #2b211b;
+  --code-text: #f3e8d8;
+  --code-comment: #b9a48c;
+  --radius: 14px;
+
+  /* The control bar reads the Hatchlings design tokens, so the site sets them to match. */
+  --hl-accent: var(--red);
+  --hl-accent-hover: #b8412a;
+  --hl-accent-press: var(--red-press);
+  --hl-surface: var(--surface);
+  --hl-surface-2: #f6ebda;
+  --hl-surface-3: #efe0c8;
+  --hl-line: var(--line);
+  --hl-line-strong: #dbc6a6;
+  --hl-text: var(--text);
+  --hl-ink: var(--ink);
+  --hl-muted: var(--muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d1814;
+    --cream: #2a221c;
+    --surface: #2f2721;
+    --ink: #f6ece0;
+    --text: #e0d3c3;
+    --muted: #b3a293;
+    --line: #42372e;
+    --red: #ec7a5c;
+    --red-press: #f29a80;
+    --red-soft: #4a2a21;
+    --win: #74c995;
+    --lose: #f08c78;
+    --code-bg: #14100d;
+    --hl-accent-hover: #f08a6e;
+    --hl-surface-2: #382e27;
+    --hl-surface-3: #42372e;
+    --hl-line-strong: #56493e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  margin: 0;
+}
+
+a {
+  color: var(--red);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--red-press);
+}
+
+:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 30px;
+  margin: 0 0 16px;
+}
+
+h3 {
+  font-size: 19px;
+  margin: 28px 0 8px;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  font-size: 0.88em;
+}
+
+:not(pre) > code {
+  background: var(--cream);
+  border-radius: 5px;
+  color: var(--ink);
+  padding: 1px 5px;
+}
+
+.wrap {
+  margin: 0 auto;
+  max-width: 1040px;
+  padding: 64px 20px;
+}
+
+.small {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ---------- the hero ---------- */
+
+.hero {
+  background: var(--cream);
+  border-bottom: 1px solid var(--line);
+}
+
+.hero-grid {
+  align-items: center;
+  display: grid;
+  gap: 40px;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+}
+
+.hero-logo {
+  border-radius: 28px;
+  box-shadow: 0 18px 40px rgb(80 50 20 / 0.18);
+  height: auto;
+  width: 100%;
+}
+
+.eyebrow {
+  color: var(--red);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 8px;
+  text-transform: uppercase;
+}
+
+h1 {
+  font-size: clamp(34px, 5vw, 52px);
+  letter-spacing: -0.02em;
+  margin: 0 0 16px;
+}
+
+.lede {
+  font-size: 19px;
+  margin: 0 0 28px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.button {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--hl-line-strong);
+  border-radius: 10px;
+  color: var(--ink);
+  display: inline-flex;
+  font-weight: 600;
+  min-height: 46px;
+  padding: 0 20px;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: var(--hl-surface-2);
+  color: var(--ink);
+}
+
+.button.primary {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.button.primary:hover {
+  background: var(--red-press);
+  border-color: var(--red-press);
+  color: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .button.primary,
+  .button.primary:hover {
+    color: #1d1814;
+  }
+}
+
+.facts {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 15px;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+}
+
+.facts li::before {
+  color: var(--red);
+  content: "● ";
+  font-size: 10px;
+  vertical-align: 2px;
+}
+
+/* ---------- the demo ---------- */
+
+.demo {
+  align-items: center;
+  display: grid;
+  gap: 48px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+}
+
+.game {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgb(80 50 20 / 0.08);
+  padding: 20px 20px 0;
+  text-align: center;
+}
+
+.status {
+  color: var(--ink);
+  font-weight: 600;
+  margin: 0 0 14px;
+  min-height: 27px;
+}
+
+.board {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 auto;
+  max-width: 300px;
+}
+
+.board button {
+  align-items: center;
+  aspect-ratio: 1;
+  background: var(--cream);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  font: 700 44px/1 system-ui, sans-serif;
+  justify-content: center;
+  padding: 0;
+  position: relative;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.board button:not(:disabled):hover {
+  background: var(--hl-surface-3);
+}
+
+.board button:disabled {
+  cursor: default;
+}
+
+.board .o {
+  color: var(--red);
+}
+
+/* Minnie's suggestion. */
+.board button.best {
+  background: var(--red-soft);
+  border-color: var(--red);
+}
+
+/* What each empty square leads to with best play. */
+.board small {
+  bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  left: 0;
+  letter-spacing: 0.02em;
+  position: absolute;
+  right: 0;
+}
+
+.board small.win {
+  color: var(--win);
+}
+
+.board small.lose {
+  color: var(--lose);
+}
+
+/* ---------- bands, cards and code ---------- */
+
+.band {
+  background: var(--cream);
+  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+
+.cards {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cards article {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px 22px 6px;
+}
+
+.cards h3 {
+  margin-top: 0;
+}
+
+.cards p {
+  font-size: 16px;
+}
+
+.code {
+  margin: 0 0 20px;
+  position: relative;
+}
+
+pre {
+  background: var(--code-bg);
+  border-radius: var(--radius);
+  color: var(--code-text);
+  line-height: 1.55;
+  margin: 0;
+  overflow-x: auto;
+  padding: 20px 22px;
+}
+
+pre .c {
+  color: var(--code-comment);
+}
+
+.copy {
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 8px;
+  color: var(--code-text);
+  cursor: pointer;
+  font: 600 13px system-ui, sans-serif;
+  padding: 6px 12px;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+}
+
+.copy:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+
+/* ---------- the docs ---------- */
+
+.docs {
+  padding-top: 0;
+}
+
+.docs h3 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+dl {
+  display: grid;
+  gap: 4px 28px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  margin: 0;
+}
+
+dt,
+dd {
+  border-bottom: 1px dashed var(--line);
+  margin: 0;
+  padding: 10px 0;
+}
+
+dt code {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  padding: 0;
+}
+
+.opt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.projects {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+}
+
+.projects li {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+
+.projects a {
+  font-weight: 600;
+}
+
+.projects span {
+  color: var(--muted);
+  display: block;
+  font-size: 14px;
+}
+
+.footer {
+  color: var(--muted);
+  padding-bottom: 40px;
+  padding-top: 32px;
+  text-align: center;
+}
+
+/* ---------- smaller screens ---------- */
+
+@media (max-width: 860px) {
+  .hero-grid,
+  .demo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-logo {
+    justify-self: center;
+    max-width: 260px;
+  }
+
+  .cards,
+  .projects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .wrap {
+    padding: 44px 16px;
+  }
+
+  .docs {
+    padding-top: 0;
+  }
+
+  .cards,
+  .projects,
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  dt {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  pre {
+    font-size: 14px;
+    padding: 18px 16px;
+  }
+
+  .copy {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

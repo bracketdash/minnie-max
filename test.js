@@ -1,35 +1,46 @@
-// Checks for the MinnieMax engine. Run with: node logic/tests/minnie-max.test.js
-// (The same file is test.js in the standalone minnie-max repository.)
+// Checks for MinnieMax. Run with: node test.js
+// (Hatchlings keeps the same file as tests/logic/minnie-max.test.js.)
 "use strict";
 const fs = require("fs");
 const path = require("path");
 
-const here = [path.join(__dirname, "minnie-max.js"), path.join(__dirname, "..", "minnie-max.js")].find((p) => fs.existsSync(p));
+const here = ["minnie-max.js", "../minnie-max.js", "../../logic/minnie-max.js"]
+  .map((p) => path.join(__dirname, p))
+  .find((p) => fs.existsSync(p));
 const MinnieMax = require(here);
 
-let passed = 0, failed = 0;
+let passed = 0;
+let failed = 0;
 function check(name, ok, detail) {
   if (ok) passed++;
-  else { failed++; console.log("FAIL " + name + (detail !== undefined ? ": " + JSON.stringify(detail) : "")); }
+  else {
+    failed++;
+    console.log("FAIL " + name + (detail !== undefined ? ": " + JSON.stringify(detail) : ""));
+  }
 }
 const eq = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
-
-/* The engine without a page: getScoredMoves on a plain object with the game's functions.
-   No control bar, no requestAnimationFrame: this is how it runs in Node. */
-function engine(game, movesAhead, extra = {}) {
-  return Object.assign({ movesAhead }, game, extra);
+async function rejects(name, promiseOrFn, pattern) {
+  try {
+    await (typeof promiseOrFn === "function" ? promiseOrFn() : promiseOrFn);
+    check(name, false, "no error");
+  } catch (error) {
+    check(name, pattern.test(error.message), error.message);
+  }
 }
-const scored = (game, state, player, movesAhead, extra) =>
-  MinnieMax.prototype.getScoredMoves.call(engine(game, movesAhead, extra), state, player);
-const minimax = (game, state, player, movesAhead, extra = {}) =>
-  scored(game, state, player, movesAhead, Object.assign({ mode: "minimax" }, extra));
+const other = (player) => (player === 1 ? 2 : 1);
+
+/** The engine on its own: no control bar, nothing saved. */
+const engine = (game, config = {}) => new MinnieMax(Object.assign({}, game, config));
+const scored = (game, state, player, movesAhead, config = {}) =>
+  engine(game, Object.assign({ movesAhead }, config)).getScoredMoves(state, player);
+const pairs = (moves) => moves.map((m) => [m.move, m.score]);
 
 /* A game written as a tree: each node lists its moves, leaves hold player 1's score. */
 function treeGame(tree) {
   return {
     getMoves: ({ state }) => Object.keys(tree[state] || {}),
-    getNextState: ({ state, player, move }) => ({ state: tree[state][move], player: player === 1 ? 2 : 1 }),
-    getStateScore: ({ state, player }) => (typeof state === "number" ? (player === 1 ? state : 0) : 0),
+    getNextState: ({ state, player, move }) => ({ state: tree[state][move], player: other(player) }),
+    getStateScore: ({ state, player }) => (typeof state === "number" && player === 1 ? state : 0),
     isGameOver: ({ state }) => typeof state === "number",
   };
 }
@@ -38,14 +49,71 @@ function treeGame(tree) {
    multiple of 4 loses for the player to move. */
 const nim = {
   getMoves: ({ state }) => [1, 2, 3].filter((n) => n <= state),
-  getNextState: ({ state, player, move }) => ({ state: state - move, player: player === 1 ? 2 : 1 }),
-  // The player who just took the last one wins; sooner is better.
-  getStateScore: ({ state, player, movesRemaining, currPlayer }) => (state === 0 && currPlayer === player ? 100 + movesRemaining : 0),
+  getNextState: ({ state, player, move }) => ({ state: state - move, player: other(player) }),
+  // The player who took the last one wins; sooner is better.
+  getStateScore: ({ state, player, movesRemaining, lastPlayer }) => (state === 0 && lastPlayer === player ? 100 + movesRemaining : 0),
   isGameOver: ({ state }) => state === 0,
 };
+const nimKey = { getStateKey: ({ state, player }) => state + ":" + player };
+
+/* A random game: positions are strings of moves, with 0 to 4 moves each, some extra
+   turns, some early ends, and scores that depend on everything the engine passes. */
+function randomGame(seed) {
+  const hash = (text) => {
+    let h = seed;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 2654435761) >>> 0;
+    return h;
+  };
+  return {
+    getMoves: ({ state }) => ["a", "b", "c", "d"].slice(0, hash(state + "m") % 5),
+    getNextState: ({ state, player, move }) => {
+      const next = state + move;
+      return { state: next, player: hash(next + "t") % 6 === 0 ? player : other(player) };
+    },
+    getStateScore: ({ state, player, movesRemaining, lastPlayer }) =>
+      (hash(state + player + lastPlayer) % 21) - 10 + (hash(state + "e") % 9 === 0 ? 50 + movesRemaining : 0),
+    isGameOver: ({ state }) => state.length > 1 && hash(state + "e") % 9 === 0,
+    getStateKey: ({ state, player }) => state + player,
+  };
+}
+
+/* A plain minimax with no pruning and no memo, to check the engine against. */
+function bruteLeaf(game, state, asker, movesRemaining, lastPlayer) {
+  const facts = { state, movesRemaining, lastPlayer };
+  return game.getStateScore({ ...facts, player: asker }) - game.getStateScore({ ...facts, player: other(asker) });
+}
+function bruteMinimax(game, state, toMove, asker, movesRemaining, lastPlayer) {
+  const moves = movesRemaining < 1 || game.isGameOver({ state }) ? [] : game.getMoves({ state, player: toMove });
+  if (moves.length === 0) return bruteLeaf(game, state, asker, movesRemaining, lastPlayer);
+  const values = moves.map((move) => {
+    const next = game.getNextState({ state, player: toMove, move });
+    return bruteMinimax(game, next.state, next.player, asker, movesRemaining - 1, toMove);
+  });
+  return toMove === asker ? Math.max(...values) : Math.min(...values);
+}
+function bruteScores(game, state, player, depth) {
+  return game.getMoves({ state, player }).map((move) => {
+    const next = game.getNextState({ state, player, move });
+    return bruteMinimax(game, next.state, next.player, player, depth - 1, player);
+  });
+}
+
+/* A stand-in for the browser's localStorage. */
+function fakeStorage() {
+  const items = new Map();
+  return {
+    items,
+    limit: Infinity,
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem(key, value) {
+      if (value.length > this.limit) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+      items.set(key, String(value));
+    },
+  };
+}
 
 (async () => {
-  check("has a version", /^3\.\d+\.\d+$/.test(MinnieMax.version), MinnieMax.version);
+  check("has a version", /^4\.\d+\.\d+$/.test(MinnieMax.version), MinnieMax.version);
 
   /* ---------- a trap: nine good replies and one disaster ---------- */
   const trap = {
@@ -53,65 +121,196 @@ const nim = {
     r: { a: 10, b: 10, c: 10, d: 10, e: 10, f: 10, g: 10, h: 10, i: 10, j: -50 },
     s: { a: 0, b: 0 },
   };
-  const avg = await scored(treeGame(trap), "root", 1, 2);
-  eq("average: falls for the trap (that's what averaging does)", avg[0].move, "risky");
-  const mm = await minimax(treeGame(trap), "root", 1, 2);
-  eq("minimax: avoids the trap", mm[0].move, "safe");
-  eq("minimax: the trap is worth its worst reply", mm.find((m) => m.move === "risky").score, -50);
-  eq("minimax: scores every move", mm.length, 2);
-  eq("without mode, it averages as before", (await scored(treeGame(trap), "root", 1, 2, { mode: "average" }))[0].move, "risky");
+  const mm = await scored(treeGame(trap), "root", 1, 2);
+  eq("avoids the trap", mm[0].move, "safe");
+  eq("the trap is worth its worst reply", mm.find((m) => m.move === "risky").score, -50);
+  eq("every move is scored, with how far it looked", mm, [
+    { move: "safe", score: 0, depth: 2 },
+    { move: "risky", score: -50, depth: 2 },
+  ]);
 
   /* ---------- deeper trees: player 1 picks the max, player 2 the min ---------- */
   const deep = {
     root: { L: "l", R: "r" },
-    l: { a: "la", b: "lb" }, r: { a: "ra", b: "rb" },
-    la: { x: 3, y: 5 }, lb: { x: 6, y: 9 },
-    ra: { x: 1, y: 2 }, rb: { x: 0, y: -1 },
+    l: { a: "la", b: "lb" },
+    r: { a: "ra", b: "rb" },
+    la: { x: 3, y: 5 },
+    lb: { x: 6, y: 9 },
+    ra: { x: 1, y: 2 },
+    rb: { x: 0, y: -1 },
   };
   // L: O picks min(max(3,5), max(6,9)) = 5. R: O picks min(max(1,2), max(0,-1)) = 0.
-  eq("minimax three moves deep", (await minimax(treeGame(deep), "root", 1, 3)).map((m) => [m.move, m.score]), [["L", 5], ["R", 0]]);
-  eq("and for player 2 (lower for X is better for O)", (await minimax(treeGame(deep), "l", 2, 2)).map((m) => [m.move, m.score]), [["a", -5], ["b", -9]]);
+  eq("minimax three moves deep", pairs(await scored(treeGame(deep), "root", 1, 3)), [["L", 5], ["R", 0]]);
+  eq("and for player 2 (lower for X is better for O)", pairs(await scored(treeGame(deep), "l", 2, 2)), [["a", -5], ["b", -9]]);
+
+  /* ---------- against a plain search, on 60 random games ---------- */
+  const wrong = { minimax: [], memo: [], deepening: [] };
+  for (let seed = 1; seed <= 60; seed++) {
+    const game = randomGame(seed);
+    const { getStateKey, ...noKey } = game;
+    for (const depth of [1, 2, 3, 4, 5]) {
+      const want = bruteScores(game, "", 1, depth);
+      const byMove = (moves) => game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
+      const label = seed + "@" + depth;
+      if (JSON.stringify(byMove(await scored(noKey, "", 1, depth))) !== JSON.stringify(want)) wrong.minimax.push(label);
+      if (JSON.stringify(byMove(await scored(game, "", 1, depth))) !== JSON.stringify(want)) wrong.memo.push(label);
+      // A time limit too long to reach: it looks 1, 2, 3... moves ahead and must end up with the same scores.
+      if (JSON.stringify(byMove(await scored(game, "", 1, depth, { timeLimit: 1e9 }))) !== JSON.stringify(want)) wrong.deepening.push(label);
+    }
+  }
+  eq("matches a plain minimax (extra turns, early ends, dead ends)", wrong.minimax, []);
+  eq("and with getStateKey", wrong.memo, []);
+  eq("and when deepening under a time limit", wrong.deepening, []);
 
   /* ---------- Nim, solved ---------- */
-  for (const withKey of [false, true]) {
-    const extra = withKey ? { getStateKey: ({ state, player }) => state + ":" + player } : {};
-    const label = withKey ? " (with getStateKey)" : "";
-    let wrong = [];
+  for (const config of [{}, nimKey, Object.assign({ timeLimit: 1e9 }, nimKey)]) {
+    const label = config.timeLimit ? " (deepening)" : config.getStateKey ? " (with getStateKey)" : "";
+    const bad = [];
     for (let pile = 1; pile <= 13; pile++) {
-      const moves = await minimax(nim, pile, 1, pile, extra);
+      const moves = await scored(nim, pile, 1, pile, config);
       if (pile % 4) {
-        if ((pile - moves[0].move) % 4 !== 0 || moves[0].score <= 0) wrong.push(pile);
-      } else if (!moves.every((m) => m.score < 0)) wrong.push(pile);
+        if ((pile - moves[0].move) % 4 !== 0 || moves[0].score <= 0) bad.push(pile);
+      } else if (!moves.every((m) => m.score < 0)) bad.push(pile);
     }
-    eq("Nim: takes the right amount from every pile up to 13, or knows it's lost" + label, wrong, []);
+    eq("Nim: takes the right amount from every pile up to 13, or knows it's lost" + label, bad, []);
   }
-  const quick = await minimax(nim, 3, 1, 5);
-  eq("takes the whole pile when it can", quick[0].move, 3);
-  eq("ties keep the order the moves came in", (await minimax(nim, 8, 1, 1)).map((m) => m.move), [1, 2, 3]);
-
-  /* ---------- the table doesn't change any score ---------- */
-  let same = true;
-  for (let pile = 1; pile <= 16; pile++) {
-    for (const depth of [1, 2, 3, 5, 8]) {
-      const a = await minimax(nim, pile, 1, depth);
-      const b = await minimax(nim, pile, 1, depth, { getStateKey: ({ state, player }) => state + ":" + player });
-      if (JSON.stringify(a) !== JSON.stringify(b)) same = false;
-    }
-  }
-  check("getStateKey gives the same scores, only faster", same);
+  eq("takes the whole pile when it can", (await scored(nim, 3, 1, 5))[0].move, 3);
+  eq("ties keep the order getMoves gave", (await scored(nim, 8, 1, 1)).map((m) => m.move), [1, 2, 3]);
+  eq("one move ahead just scores each move", (await scored(nim, 2, 1, 1)).map((m) => m.move), [2, 1]);
 
   /* ---------- extra turns: who moves next comes from getNextState ---------- */
-  // Taking 2 earns another turn; the same player moves again.
   const bonus = Object.assign({}, nim, {
-    getNextState: ({ state, player, move }) => ({ state: state - move, player: move === 2 ? player : player === 1 ? 2 : 1 }),
+    // Taking 2 earns another turn.
+    getNextState: ({ state, player, move }) => ({ state: state - move, player: move === 2 ? player : other(player) }),
   });
   // Pile 4: take 2 (go again), then take 2 to win. Plain Nim says 4 is lost.
-  const extraTurn = await minimax(bonus, 4, 1, 4);
+  const extraTurn = await scored(bonus, 4, 1, 4);
   check("extra turns: plays them for itself", extraTurn[0].move === 2 && extraTurn[0].score > 0, extraTurn);
 
-  /* ---------- edges ---------- */
-  eq("no moves, nothing to score", await minimax(nim, 0, 1, 3), []);
-  eq("one move ahead just scores each move", (await minimax(nim, 2, 1, 1)).map((m) => m.move), [2, 1]);
+  /* ---------- a time limit ---------- */
+  const slow = Object.assign({}, nim, {
+    getMoves: ({ state }) => {
+      const until = Date.now() + 2;
+      while (Date.now() < until); // 2 ms a position
+      return [1, 2, 3].filter((n) => n <= state);
+    },
+  });
+  const started = Date.now();
+  const hurried = await scored(slow, 30, 1, 12, { timeLimit: 150 });
+  const took = Date.now() - started;
+  check("a time limit stops the search in time", took < 600, took);
+  check("and keeps the deepest answer it finished", hurried.length === 3 && hurried[0].depth >= 2 && hurried[0].depth < 12, hurried);
+  check("every move has the same depth", hurried.every((m) => m.depth === hurried[0].depth), hurried);
+  const tiny = await scored(slow, 30, 1, 6, { timeLimit: 1 });
+  check("it always looks at least one move ahead", tiny.length === 3 && tiny[0].depth === 1, tiny);
+  eq("deepening stops once every line has ended", (await scored(nim, 3, 1, 50, { timeLimit: 1e9 }))[0].depth, 3);
+
+  /* ---------- the edges ---------- */
+  eq("no moves, nothing to score", await scored(nim, 0, 1, 3), []);
+  const overButMoves = Object.assign({}, nim, { isGameOver: () => true });
+  eq("a finished game has nothing to suggest, whatever getMoves says", await scored(overButMoves, 5, 1, 3), []);
+  const noEnd = Object.assign({}, nim);
+  delete noEnd.isGameOver;
+  eq("isGameOver is optional: the game ends when nobody can move", (await scored(noEnd, 3, 1, 5))[0].move, 3);
+  eq("and minnie.isGameOver is still there to call", engine(noEnd).isGameOver({ state: 3 }), false);
+  let calledWith = null;
+  const spy = Object.assign({}, nim, {
+    getStateScore: (args) => {
+      calledWith = calledWith || args;
+      return nim.getStateScore(args);
+    },
+  });
+  await scored(spy, 2, 1, 1);
+  check("the scorer gets lastPlayer, and currPlayer (its version 3 name)", calledWith.lastPlayer === 1 && calledWith.currPlayer === 1 && calledWith.minnie instanceof MinnieMax, Object.keys(calledWith));
+  const quarto = Object.assign({}, nim, { getStateScore: ({ player, currPlayer }) => (player === currPlayer ? 1 : 0) });
+  eq("a version 3 scorer that reads currPlayer still works", (await scored(quarto, 5, 1, 1))[0].score, 1);
+
+  /* ---------- mistakes get clear messages ---------- */
+  await rejects("getMoves is required", () => new MinnieMax({ getNextState() {}, getStateScore() {} }), /getMoves must be a function/);
+  await rejects("movesAhead must be 1 or more", () => engine(nim, { movesAhead: 0 }), /movesAhead must be 1 or more/);
+  await rejects("player must be 1 or 2", engine(nim).getScoredMoves(5, 0), /player must be 1 or 2/);
+  await rejects("pushState checks the player too", () => engine(nim, { initialState: 5 }).pushState(4, "2"), /player must be 1 or 2/);
+  const broken = Object.assign({}, nim, {
+    getMoves: ({ state }) => {
+      if (state < 5) throw new Error("bad rule");
+      return [1];
+    },
+  });
+  await rejects("an error in the rules rejects the promise (rather than leaving it waiting)", engine(broken).getScoredMoves(6, 1), /bad rule/);
+
+  /* ---------- the game history ---------- */
+  const seen = [];
+  const game = engine(nim, { initialState: 10, movesAhead: 3, onChange: ({ minnie }) => seen.push(minnie.getState().state) });
+  eq("onChange fires once at the start, to draw the first board", seen, [10]);
+  eq("initialMovesAhead (the version 3 name) still sets the depth", engine(nim, { initialMovesAhead: 7 }).movesAhead, 7);
+  eq("movesAhead defaults to 4", engine(nim).movesAhead, 4);
+  eq("getState is the first step", game.getState(), { state: 10, player: 1 });
+  game.pushState(7, 2);
+  game.pushState(5, 1);
+  eq("pushState adds steps and fires onChange", [game.history.length, seen], [3, [10, 7, 5]]);
+  game.replaceState(6, 2);
+  eq("replaceState swaps the current step", [game.history.length, game.getState()], [3, { state: 6, player: 2 }]);
+  eq("undo goes back a step", [game.undo(), game.getState()], [true, { state: 7, player: 2 }]);
+  game.undo();
+  eq("and does nothing at the start", [game.undo(), game.history.length], [false, 1]);
+  game.pushState(9, 2);
+  game.newGame();
+  eq("newGame starts again", game.history, [{ state: 10, player: 1 }]);
+  game.movesAhead = 2.7;
+  eq("movesAhead rounds down to a whole number", game.movesAhead, 2);
+  check("setting movesAhead in code doesn't fire onChange", seen.length === 8, seen);
+
+  const objectStart = { pile: [1, 2] };
+  const mutating = engine(nim, { initialState: objectStart });
+  mutating.getState().state.pile.push(3);
+  mutating.newGame();
+  eq("changing a state in place can't change initialState", mutating.getState().state, { pile: [1, 2] });
+
+  /* ---------- stale requests ---------- */
+  const live = engine(nim, { initialState: 9, movesAhead: 3 });
+  const before = live.getScoredMoves();
+  live.pushState(8, 2);
+  eq("a request made before the game changed is skipped: null", await before, null);
+  eq("getScoredMoves() with no arguments scores the current step", (await live.getScoredMoves()).length, 3);
+  const again = live.getScoredMoves();
+  live.movesAhead = 5;
+  eq("changing movesAhead skips it too", await again, null);
+  const both = await Promise.all([live.getScoredMoves(8, 2), live.getScoredMoves(5, 1)]);
+  check("two requests at once both get answers", both.every((moves) => Array.isArray(moves) && moves.length === 3), both);
+
+  /* ---------- saving ---------- */
+  global.localStorage = fakeStorage();
+  const saving = engine(nim, { initialState: 12, localStorageKey: "nim" });
+  saving.pushState(9, 2);
+  eq("each change is saved", JSON.parse(localStorage.getItem("nim")), [{ state: 12, player: 1 }, { state: 9, player: 2 }]);
+  eq("and loaded next time", engine(nim, { initialState: 12, localStorageKey: "nim" }).getState(), { state: 9, player: 2 });
+  localStorage.setItem("nim", "{not json");
+  eq("a save that isn't JSON: a new game", engine(nim, { initialState: 12, localStorageKey: "nim" }).history, [{ state: 12, player: 1 }]);
+  localStorage.setItem("nim", JSON.stringify({ state: 3 }));
+  eq("a save that isn't a list: a new game", engine(nim, { initialState: 12, localStorageKey: "nim" }).history.length, 1);
+  localStorage.setItem("nim", JSON.stringify([{ state: 12, player: 1 }, null, { state: 8, player: 3 }, { player: 2 }, { state: 11, player: 2 }]));
+  eq("steps without a state or a player 1 or 2 are dropped", engine(nim, { initialState: 12, localStorageKey: "nim" }).history, [{ state: 12, player: 1 }, { state: 11, player: 2 }]);
+  localStorage.setItem("nim", JSON.stringify([{ state: 12, player: 1 }, { state: -4, player: 2 }, { state: "x", player: 1 }]));
+  const validated = engine(nim, {
+    initialState: 12,
+    localStorageKey: "nim",
+    isValidState: ({ state }) => state >= 0 && state.toFixed(0) !== "", // throws on a string
+  });
+  eq("isValidState drops the steps it says no to (or throws on)", validated.history, [{ state: 12, player: 1 }]);
+  localStorage.setItem("nim", JSON.stringify([{ state: -1, player: 1 }]));
+  eq("and with nothing left, a new game", engine(nim, { initialState: 12, localStorageKey: "nim", isValidState: ({ state }) => state >= 0 }).history, [{ state: 12, player: 1 }]);
+  localStorage.items.clear();
+  const full = engine(nim, { initialState: 100, localStorageKey: "nim" });
+  localStorage.limit = 120;
+  for (let pile = 99; pile > 80; pile--) full.pushState(pile, (pile % 2) + 1);
+  const kept = JSON.parse(localStorage.getItem("nim"));
+  check("when storage is full, the oldest steps are left out of the save", kept.length > 1 && kept.length < 20 && kept[kept.length - 1].state === 81, kept);
+  eq("but the game keeps them all", full.history.length, 20);
+  global.localStorage = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
+  const denied = engine(nim, { initialState: 5, localStorageKey: "nim" });
+  denied.pushState(4, 2);
+  eq("with no storage at all, it plays on unsaved", denied.history.length, 2);
+  delete global.localStorage;
 
   console.log(passed + " passed, " + failed + " failed");
   process.exitCode = failed ? 1 : 0;
