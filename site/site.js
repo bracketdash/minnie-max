@@ -81,7 +81,7 @@ const minnie = new MinnieMax({
   ...rules,
   el: document.querySelector(".minniemax"),
   localStorageKey: "minniemax-site",
-  players: { 1: "X", 2: "O" }, // so the control bar offers to play one side against Minnie
+  players: { 1: "X", 2: "O" }, // so the control bar offers to play against Minnie, or watch her play herself
   movesAhead: 9, // the whole game, so every label is exact
   onChange: ({ minnie }) => {
     const step = minnie.getState();

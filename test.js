@@ -371,8 +371,37 @@ function fakeStorage() {
   deeper.movesAhead = 4;
   check("changing movesAhead while it thinks: it starts again, and still moves", await until(() => deeper.getState().state === 8), deeper.history);
 
-  await rejects("aiPlayer must be 0, 1 or 2", () => { vs.aiPlayer = 3; }, /aiPlayer must be 0, 1 or 2/);
-  await rejects("in the config too", () => engine(nim, { initialState: 3, aiPlayer: "2" }), /aiPlayer must be 0, 1 or 2/);
+  // Playing both sides: it plays the whole game against itself.
+  const watched = engine(nim, { initialState: 10, movesAhead: 4, aiDelay: 0 });
+  const turns = [];
+  watched.onChange = ({ minnie }) => turns.push(minnie.getState().player);
+  watched.aiPlayer = 3;
+  check("aiPlayer 3: it plays both sides, to the end of the game", await until(() => watched.isGameOver({ state: watched.getState().state })), watched.history);
+  check("moving for player 1 and player 2 in turn", turns.includes(1) && turns.includes(2), turns);
+  eq("and stops when the game is over", watched.isAiTurn(), false);
+  eq("Undo does nothing while it plays both sides: it would only play the same move again", [watched.undo(), watched.history.length > 1], [false, true]);
+  watched.newGame();
+  check("New Game: it starts playing again", await until(() => watched.history.length > 2), watched.history);
+  watched.aiPlayer = 1;
+  watched.newGame();
+  await until(() => watched.history.length > 1);
+  await pause(30);
+  eq("switching to one side from both: it waits for the other player again", [watched.history.length, watched.getState().player], [2, 2]);
+  eq("and Undo is back", watched.undo(), false);
+
+  await rejects("aiPlayer must be 0, 1, 2 or 3", () => { vs.aiPlayer = 4; }, /aiPlayer must be 0, 1, 2 or 3/);
+  await rejects("in the config too", () => engine(nim, { initialState: 3, aiPlayer: "2" }), /aiPlayer must be 0, 1, 2 or 3/);
+
+  // How fast it moves.
+  eq("it takes at least 2 seconds over a move unless told otherwise: Normal", [engine(nim, {}).aiDelay, MinnieMax.speeds], [2000, { Slow: 3000, Normal: 2000, Fast: 1000 }]);
+  const quick = engine(nim, { initialState: 9, movesAhead: 4, aiDelay: 3000, aiPlayer: 2 });
+  quick.pushState(6, 2);
+  await pause(30);
+  quick.aiDelay = 0;
+  quick.pushState(6, 2);
+  check("setting aiDelay changes how long its next move takes", await until(() => quick.getState().state === 4), quick.history);
+  await rejects("aiDelay must be 0 or more", () => { quick.aiDelay = -1; }, /aiDelay must be a number of milliseconds/);
+  await rejects("and a number", () => engine(nim, { aiDelay: "fast" }), /aiDelay must be a number of milliseconds/);
   eq("players are kept as names", engine(nim, { players: { 1: "Black", 2: 2 } }).players, { 1: "Black", 2: "2" });
 
   global.localStorage = fakeStorage();
@@ -384,6 +413,12 @@ function fakeStorage() {
   eq("a broken choice: the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiPlayer: 1 }).aiPlayer, 1);
   saved.newGame();
   eq("New Game keeps who plays what", saved.aiPlayer, 2);
+  saved.aiPlayer = 3;
+  eq("playing both sides is saved too", engine(nim, { initialState: 12, localStorageKey: "nim" }).aiPlayer, 3);
+  saved.aiDelay = 3000;
+  eq("and the speed, beside it", [localStorage.getItem("nim-speed"), engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 500 }).aiDelay], ["3000", 3000]);
+  localStorage.setItem("nim-speed", '"slow"');
+  eq("a broken speed: the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 500 }).aiDelay, 500);
   delete global.localStorage;
 
   console.log(passed + " passed, " + failed + " failed");

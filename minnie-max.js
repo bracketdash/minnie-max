@@ -1,4 +1,4 @@
-/* MinnieMax 4.1: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 4.2: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -8,11 +8,14 @@
    });
 
    Give it players: { 1: "Black", 2: "White" } and the control bar also lets someone play
-   against it: on its turn, MinnieMax plays its best move.
+   against it, or watch it play itself: on its turn, MinnieMax plays its best move.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "4.1.0";
+  static version = "4.2.0";
+
+  /** The control bar's speeds: at least how long MinnieMax takes over a move of its own, in milliseconds. */
+  static speeds = { Slow: 3000, Normal: 2000, Fast: 1000 };
 
   // The rules (yours), as given in the config.
   getMoves;
@@ -30,14 +33,12 @@ class MinnieMax {
   el;
   /** The two players' names, { 1: "Black", 2: "White" }, for the control bar's "You play" choice; null for none. */
   players;
-  /** At least how long MinnieMax takes over a move of its own, in milliseconds, so it doesn't land too quickly. */
-  aiDelay;
-
   /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
   history;
 
   #movesAhead = 4;
-  #aiPlayer = 0; // the player MinnieMax plays for, or 0 for neither
+  #aiPlayer = 0; // the player MinnieMax plays for: 1 or 2, 3 for both, or 0 for neither
+  #aiDelay = MinnieMax.speeds.Normal;
   #changes = 0; // counts changes to the game and to movesAhead, so a stale request can be skipped
   #searches = 0; // how many requests are waiting or running, for the thinking orb
   #bar = null; // the control bar's parts, once mounted
@@ -61,11 +62,11 @@ class MinnieMax {
     this.onChange = config.onChange || null;
     this.el = config.el || null;
     this.players = config.players ? { 1: String(config.players[1]), 2: String(config.players[2]) } : null;
-    this.aiDelay = config.aiDelay ?? 500;
     // initialMovesAhead is the version 3 name, still read so an old config keeps its depth.
     this.movesAhead = config.movesAhead ?? config.initialMovesAhead ?? 4;
     this.history = this.#load() || [this.#firstStep()];
     this.#aiPlayer = checkAiPlayer(this.#loadAiPlayer() ?? config.aiPlayer ?? 0);
+    this.#aiDelay = checkAiDelay(this.#loadAiDelay() ?? config.aiDelay ?? MinnieMax.speeds.Normal);
 
     if (this.el) this.#mount();
     if (config.onReady) config.onReady({ minnie: this });
@@ -89,8 +90,9 @@ class MinnieMax {
   }
 
   /**
-   * The player MinnieMax plays for: 1 or 2, or 0 when it plays for neither and only gives
-   * advice. On its turn it plays its best move by itself. Setting it saves it and runs onChange.
+   * The player MinnieMax plays for: 1 or 2, 3 to play both sides (against itself), or 0 when it
+   * plays for neither and only gives advice. On its turn it plays its best move by itself.
+   * Setting it saves it and runs onChange.
    */
   get aiPlayer() {
     return this.#aiPlayer;
@@ -101,16 +103,34 @@ class MinnieMax {
     if (player === this.#aiPlayer) return;
     this.#aiPlayer = player;
     this.#changes++;
-    this.#saveAiPlayer();
+    this.#saveSetting("-ai", player);
     this.#render();
     this.#announce();
     this.#autoplay();
   }
 
+  /**
+   * At least how long MinnieMax takes over a move of its own, in milliseconds, so people can
+   * follow the game: one of MinnieMax.speeds from the control bar, or any number from code.
+   * Setting it saves it.
+   */
+  get aiDelay() {
+    return this.#aiDelay;
+  }
+
+  set aiDelay(ms) {
+    checkAiDelay(ms);
+    if (ms === this.#aiDelay) return;
+    this.#aiDelay = ms;
+    this.#saveSetting("-speed", ms);
+    this.#render();
+  }
+
   /** Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move. */
   isAiTurn() {
     const { state, player } = this.getState();
-    return this.#aiPlayer !== 0 && player === this.#aiPlayer && !this.isGameOver({ minnie: this, state });
+    const mine = this.#aiPlayer === 3 || (this.#aiPlayer !== 0 && player === this.#aiPlayer);
+    return mine && !this.isGameOver({ minnie: this, state });
   }
 
   /** The step the game is at now: { state, player }, where player moves next. */
@@ -132,8 +152,9 @@ class MinnieMax {
 
   /**
    * Go back one step, as the Undo Move button does. Playing against MinnieMax, go back to
-   * the last step that was the other player's turn, so MinnieMax's reply goes too.
-   * Returns false when there was nothing to undo.
+   * the last step that was the other player's turn, so MinnieMax's reply goes too. While it
+   * plays both sides there's no turn of yours to go back to. Returns false when there was
+   * nothing to undo.
    */
   undo() {
     const to = this.#undoTo();
@@ -335,6 +356,7 @@ class MinnieMax {
 
   /** The step Undo goes back to, or -1 for none. */
   #undoTo() {
+    if (this.#aiPlayer === 3) return -1; // it would only play the same move again
     for (let i = this.history.length - 2; i >= 0; i--) {
       if (this.#aiPlayer === 0 || this.history[i].player !== this.#aiPlayer) return i;
     }
@@ -392,18 +414,28 @@ class MinnieMax {
   }
 
   #loadAiPlayer() {
+    const saved = this.#loadSetting("-ai");
+    return [0, 1, 2, 3].includes(saved) ? saved : null;
+  }
+
+  #loadAiDelay() {
+    const saved = this.#loadSetting("-speed");
+    return typeof saved === "number" && saved >= 0 && saved < Infinity ? saved : null;
+  }
+
+  /** A choice from the control bar, saved beside the game under its key plus a suffix. */
+  #loadSetting(suffix) {
     try {
-      const saved = this.localStorageKey && JSON.parse(localStorage.getItem(this.localStorageKey + "-ai"));
-      return saved === 0 || saved === 1 || saved === 2 ? saved : null;
+      return this.localStorageKey ? JSON.parse(localStorage.getItem(this.localStorageKey + suffix)) : null;
     } catch (error) {
       return null;
     }
   }
 
-  #saveAiPlayer() {
+  #saveSetting(suffix, value) {
     if (!this.localStorageKey) return;
     try {
-      localStorage.setItem(this.localStorageKey + "-ai", JSON.stringify(this.#aiPlayer));
+      localStorage.setItem(this.localStorageKey + suffix, JSON.stringify(value));
     } catch (error) {
       // no storage here: the choice lasts until the page closes
     }
@@ -421,12 +453,16 @@ class MinnieMax {
       orb: root.querySelector(".thinking-orb"),
       playAs: root.querySelector(".play-as"),
       choices: [...root.querySelectorAll(".play-as button")],
+      speed: root.querySelector(".speed"),
+      speeds: [...root.querySelectorAll(".speed button")],
     };
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
       if (button.dataset.ai) {
         this.aiPlayer = Number(button.dataset.ai);
+      } else if (button.dataset.delay) {
+        this.aiDelay = Number(button.dataset.delay);
       } else if (button.classList.contains("up") || button.classList.contains("down")) {
         this.movesAhead += button.classList.contains("up") ? 1 : -1;
         this.#announce();
@@ -448,8 +484,13 @@ class MinnieMax {
     for (const button of this.#bar.choices) {
       const ai = Number(button.dataset.ai);
       // "Black" means you play black, so MinnieMax plays the other one.
-      if (ai && this.players) button.textContent = this.players[ai === 1 ? 2 : 1];
+      if ((ai === 1 || ai === 2) && this.players) button.textContent = this.players[ai === 1 ? 2 : 1];
       button.setAttribute("aria-pressed", String(ai === this.#aiPlayer));
+    }
+    // How fast MinnieMax moves matters only while it plays.
+    this.#bar.speed.hidden = !this.players || this.#aiPlayer === 0;
+    for (const button of this.#bar.speeds) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.delay) === this.#aiDelay));
     }
   }
 }
@@ -461,8 +502,13 @@ const OUT_OF_TIME = Symbol("out of time");
 const now = () => (typeof performance === "object" ? performance.now() : Date.now());
 
 function checkAiPlayer(player) {
-  if (player !== 0 && player !== 1 && player !== 2) throw new TypeError(`MinnieMax: aiPlayer must be 0, 1 or 2, not ${JSON.stringify(player)}.`);
+  if (![0, 1, 2, 3].includes(player)) throw new TypeError(`MinnieMax: aiPlayer must be 0, 1, 2 or 3, not ${JSON.stringify(player)}.`);
   return player;
+}
+
+function checkAiDelay(ms) {
+  if (!(typeof ms === "number" && ms >= 0 && ms < Infinity)) throw new RangeError(`MinnieMax: aiDelay must be a number of milliseconds, 0 or more, not ${JSON.stringify(ms)}.`);
+  return ms;
 }
 
 function checkPlayer(player) {
@@ -531,8 +577,9 @@ const CONTROL_BAR = `
       display: none !important;
     }
 
-    /* You play: Both, Black or White. */
-    .play-as {
+    /* You play: Both, Black, White or Neither; and how fast MinnieMax moves. */
+    .play-as,
+    .speed {
       align-items: center;
       color: var(--hl-text, #3a4552);
       display: flex;
@@ -541,6 +588,10 @@ const CONTROL_BAR = `
       justify-content: center;
       margin: 24px auto 0;
       user-select: none;
+    }
+
+    .speed {
+      margin-top: 12px;
     }
 
     .choices {
@@ -557,7 +608,7 @@ const CONTROL_BAR = `
       font-size: 14px;
       font-weight: 500;
       height: 30px;
-      padding: 0 12px;
+      padding: 0 10px;
       transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
     }
 
@@ -715,6 +766,13 @@ const CONTROL_BAR = `
       <button type="button" data-ai="0" part="choice">Both</button>
       <button type="button" data-ai="2" part="choice"></button>
       <button type="button" data-ai="1" part="choice"></button>
+      <button type="button" data-ai="3" part="choice">Neither</button>
+    </div>
+  </div>
+  <div class="speed" part="speed" hidden>
+    <span>Speed</span>
+    <div class="choices" role="group" aria-label="How fast MinnieMax moves">
+      ${Object.entries(MinnieMax.speeds).map(([name, ms]) => `<button type="button" data-delay="${ms}" part="choice">${name}</button>`).join("")}
     </div>
   </div>
   <div class="think-x-moves-ahead" part="depth">

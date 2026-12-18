@@ -75,9 +75,9 @@ The rest:
 | `localStorageKey` | none | Where the game history is saved. Leave it out to save nothing. |
 | `movesAhead` | `4` | How many moves (turns, counting both players) to look ahead. Players can change it with the control bar. |
 | `timeLimit` | none | Milliseconds a search may take before settling for a shallower answer. |
-| `players` | none | The two players' names, such as `{ 1: "Black", 2: "White" }`. With them, the control bar also asks "You play: Both, Black or White", so someone can play against MinnieMax. |
-| `aiPlayer` | `0` | The player MinnieMax plays for: `1` or `2`, or `0` for neither. A choice saved from the control bar wins over this. |
-| `aiDelay` | `500` | At least how many milliseconds MinnieMax takes over a move of its own, so it doesn't appear the instant you've moved. |
+| `players` | none | The two players' names, such as `{ 1: "Black", 2: "White" }`. With them, the control bar also asks "You play: Both, Black, White or Neither", so someone can play against MinnieMax or watch it play itself. |
+| `aiPlayer` | `0` | The player MinnieMax plays for: `1` or `2`, `3` for both, or `0` for neither. A choice saved from the control bar wins over this. |
+| `aiDelay` | `2000` | At least how many milliseconds MinnieMax takes over a move of its own, so people can follow the game. The control bar offers `MinnieMax.speeds`: Slow (3000), Normal (2000) and Fast (1000). A speed saved from the control bar wins over this. |
 | `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
 | `onChange({ minnie })` | | Runs once at the start, then after every change to the game or to `movesAhead`, from your code or from the control bar. Draw everything here. |
 | `onReady({ minnie })` | | Runs once, after the saved game is loaded and the control bar is drawn, before the first `onChange`. |
@@ -94,15 +94,18 @@ The rest:
 
 ### Playing against MinnieMax
 
-Give the config `players`, and the control bar starts with a choice: **You play Both** (MinnieMax only advises, as without it), or one of the two players, and MinnieMax plays the other. It can be changed at any time, even mid-game. The choice is saved beside the game.
+Give the config `players`, and the control bar starts with a choice: **You play Both** (MinnieMax only advises, as without it), one of the two players, and MinnieMax plays the other, or **Neither**, and MinnieMax plays both sides while you watch. It can be changed at any time, even mid-game.
+
+While MinnieMax plays, a **Speed** row (Slow, Normal or Fast) sets `aiDelay`: at least 3, 2 or 1 seconds a move, so people can follow the game. Both choices are saved beside the game, under its key plus `-ai` and `-speed`.
 
 On its turn, MinnieMax works out its best move, looking `movesAhead` moves ahead within the `timeLimit`, and plays it with `pushState`, so `onChange` runs as for any move. If the game changes first (an undo, a new game, a move of yours, a different choice), it drops that move. With extra turns, it keeps going while it's still its turn.
 
 Your page only has to stay out of its way:
 
 - `minnie.isAiTurn()` is `true` while MinnieMax is working out its move. Don't take moves from the board then, and don't ask for advice.
-- `minnie.aiPlayer` is the player it plays for (`0`, `1` or `2`). Set it from your own code if you like; that saves it and runs `onChange`.
-- Undo Move (and `undo()`) goes back to your last turn, taking MinnieMax's reply back too.
+- `minnie.aiPlayer` is the player it plays for (`0`, `1`, `2`, or `3` for both). Set it from your own code if you like; that saves it and runs `onChange`.
+- `minnie.aiDelay` is how long it takes over a move, at least. Setting it saves it.
+- Undo Move (and `undo()`) goes back to your last turn, taking MinnieMax's reply back too. While it plays both sides there's no turn of yours to go back to, so Undo Move waits.
 
 Without `players` there's no choice in the control bar, but `aiPlayer` still works from code.
 
@@ -114,15 +117,15 @@ Without `players` there's no choice in the control bar, but `aiPlayer` still wor
 | `pushState(state, player)` | Adds a step, saves, and runs `onChange`. |
 | `replaceState(state, player)` | Swaps the current step for another (to fix the board, or hand over the turn), saves, and runs `onChange`. |
 | `undo()` | Goes back one step, as Undo Move does; playing against MinnieMax, back to your last turn. Returns `false` if there was nothing to undo. |
-| `aiPlayer`, `isAiTurn()` | Who MinnieMax plays for, and whether it's working out its move now. See above. |
+| `aiPlayer`, `aiDelay`, `isAiTurn()` | Who MinnieMax plays for, how long it takes over a move, and whether it's working out its move now. See above. |
 | `newGame()` | Starts again from `initialState`, as New Game does. |
 | `history` | Every step so far, oldest first. Read it freely; change it with the methods above. |
 | `movesAhead` | The current look-ahead. Setting it updates the control bar without running `onChange`. |
-| `MinnieMax.version` | The version, such as `"4.1.0"`. |
+| `MinnieMax.version` | The version, such as `"4.2.0"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
-States are saved with `JSON.stringify`, so keep them to plain data. The control bar takes its colors from the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when the page has them, and neutral ones otherwise. Its parts can also be styled with `::part(button)`, `::part(value)`, `::part(orb)`, `::part(players)` (the "You play" row) and `::part(choice)` (its buttons).
+States are saved with `JSON.stringify`, so keep them to plain data. The control bar takes its colors from the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when the page has them, and neutral ones otherwise. Its parts can also be styled with `::part(button)`, `::part(value)`, `::part(orb)`, `::part(players)` (the "You play" row), `::part(speed)` (the Speed row) and `::part(choice)` (their buttons).
 
 ## Without a page
 
@@ -155,10 +158,11 @@ Most version 3 games run unchanged. To make the most of version 4:
 node test.js
 ```
 
-The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine, the engine with `getStateKey`, and the engine under a time limit. They also solve Nim, and check the time limit, the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, and moves dropped when the game changes first.
+The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine, the engine with `getStateKey`, and the engine under a time limit. They also solve Nim, and check the time limit, the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, its speed, and moves dropped when the game changes first.
 
 ## Version history
 
+- **4.2.0:** watch MinnieMax play itself: `aiPlayer` 3 plays both sides, with a Neither choice in the control bar. A Speed row (Slow, Normal, Fast: `MinnieMax.speeds`) sets `aiDelay`, which is now saved and defaults to 2 seconds instead of half a second, so every move MinnieMax makes is easy to follow.
 - **4.1.0:** play against MinnieMax: `players` adds a "You play" choice to the control bar, and `aiPlayer`, `aiDelay` and `isAiTurn()` let MinnieMax play one side by itself. Undo goes back to your last turn when it does.
 - **4.0.0:** adds `timeLimit`, `undo`, `newGame`, `replaceState`, `isValidState` and a `movesAhead` that updates the control bar. Stale requests are skipped, errors reject, and the engine works without `el`. The control bar uses real buttons. Adds `demo.html` and the MinnieMax site.
 - **3.0.1:** fixes the engine on a plain object (the way to use it without a page back then).
