@@ -84,8 +84,9 @@ const minnie = new MinnieMax({
   // No depth to set: Tic-Tac-Toe is small enough to look to the end of the game within any effort's time, so every label is exact.
   onChange: ({ minnie }) => {
     const step = minnie.getState();
-    draw(step, minnie.isAiTurn(), minnie.aiPlayer !== 0);
-    if (minnie.aiPlayer) return; // playing against MinnieMax: no advice, it plays its own moves
+    const advising = minnie.shouldShowBestMove(); // "Highlight best move" is ticked and a person is to move
+    draw(step, minnie.isAiTurn(), !advising);
+    if (!advising) return;
     minnie.getScoredMoves().then((moves) => {
       if (moves && moves.length) advise(moves, step.player);
     });

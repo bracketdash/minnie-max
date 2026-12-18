@@ -125,7 +125,7 @@
         if (won) return (statusEl.textContent = won.toUpperCase() + " wins.");
         if (!state.includes(".")) return (statusEl.textContent = "A draw.");
         if (minnie.isAiTurn()) return (statusEl.textContent = MARK[player].toUpperCase() + " to move. MinnieMax is thinking…");
-        if (minnie.aiPlayer) return (statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + "."); // no advice when playing it
+        if (!minnie.shouldShowBestMove()) return (statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + "."); // "Highlight best move" is off
         statusEl.textContent = MARK[player].toUpperCase() + " to move. Thinking…";
 
         minnie.getScoredMoves().then((moves) => {

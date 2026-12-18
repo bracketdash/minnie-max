@@ -490,6 +490,31 @@ function fakeStorage() {
   const migrated = engine(nim, { initialState: 12, localStorageKey: "nim" });
   migrated.p1 = "manual";
   eq("changing one keeps the other, saved now", engine(nim, { initialState: 12, localStorageKey: "nim" }).p2, "low");
+
+  // "Highlight best move": for whoever is on Manual, saved like the rows, and it skips stale suggestions.
+  localStorage.items.clear();
+  let announced = 0;
+  const lit = engine(nim, { initialState: 12, localStorageKey: "nim", onChange: () => announced++ });
+  eq("Highlight best move starts ticked: show the best move to a player on Manual", [lit.highlight, lit.shouldShowBestMove()], [true, true]);
+  lit.p2 = "high";
+  eq("and still with MinnieMax playing the other side, on the Manual player's turn", lit.shouldShowBestMove(), true);
+  lit.p1 = "high";
+  check("but not on MinnieMax's own turn", !lit.shouldShowBestMove());
+  lit.p1 = "manual";
+  lit.p2 = "manual";
+  const stale = lit.getScoredMoves();
+  const announcedBefore = announced;
+  lit.highlight = false;
+  eq("unticked: no best move to show, and onChange runs", [lit.shouldShowBestMove(), announced - announcedBefore], [false, 1]);
+  eq("a suggestion asked for before the change resolves to null", await stale, null);
+  eq("the choice is saved beside the game", localStorage.getItem("nim-highlight"), "false");
+  eq("and loaded next time, over the config's", engine(nim, { initialState: 12, localStorageKey: "nim", highlight: true }).highlight, false);
+  lit.highlight = false;
+  eq("setting it to what it already is changes nothing", announced - announcedBefore, 1);
+  localStorage.items.clear();
+  eq("a config can start it unticked", engine(nim, { initialState: 12, localStorageKey: "nim", highlight: false }).shouldShowBestMove(), false);
+  await rejects("highlight must be true or false", () => engine(nim, { highlight: "yes" }), /highlight must be true or false/);
+  await rejects("from code too", () => { lit.highlight = 1; }, /highlight must be true or false/);
   delete global.localStorage;
 
   /* ---------- going round in circles ---------- */

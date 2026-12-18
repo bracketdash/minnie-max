@@ -15,7 +15,7 @@
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "6.0.1";
+  static version = "6.1.0";
 
   /** How many times the same position (and player to move) can come up before the game is a draw. */
   static repeatsForDraw = 3;
@@ -52,6 +52,7 @@ class MinnieMax {
   history;
 
   #effort = "medium"; // how hard suggestions for a Manual player think
+  #highlight = true; // is "Highlight best move" ticked?
   #sides = { 1: "manual", 2: "manual" }; // each player: "manual", or the effort MinnieMax plays them at
   #changes = 0; // counts changes to the game and to the choices, so a stale request can be skipped
   #searches = { 1: 0, 2: 0 }; // how many requests for each player are waiting or running, for their orbs
@@ -85,6 +86,8 @@ class MinnieMax {
     this.#effort = checkEffort(config.effort ?? "medium");
     const saved = this.#loadSides();
     for (const player of [1, 2]) this.#sides[player] = saved[player] ?? checkSide(config["p" + player] ?? "manual", "p" + player);
+    const highlight = this.#loadSetting("-highlight");
+    this.#highlight = typeof highlight === "boolean" ? highlight : checkHighlight(config.highlight ?? true);
 
     if (this.el) this.#mount();
     if (config.onReady) config.onReady({ minnie: this });
@@ -146,6 +149,35 @@ class MinnieMax {
     this.#changes++;
     this.#announce();
     this.#autoplay(); // a move MinnieMax was working out was dropped with the change: start it again
+  }
+
+  /**
+   * Is "Highlight best move" ticked? True unless the config says highlight: false. It's a choice for
+   * players on Manual: the page shows the best move (and anything else it knows about each move) on
+   * their turns only while it's ticked. Setting it saves it, updates the checkbox and runs onChange, so the page can show or hide the
+   * best move; like any change, it skips a suggestion still being worked out.
+   */
+  get highlight() {
+    return this.#highlight;
+  }
+
+  set highlight(on) {
+    checkHighlight(on);
+    if (on === this.#highlight) return;
+    this.#highlight = on;
+    this.#changes++; // a suggestion still being worked out resolves to null
+    this.#saveSetting("-highlight", on);
+    this.#render();
+    this.#announce();
+    this.#autoplay(); // a move MinnieMax was working out was dropped with the change: start it again
+  }
+
+  /**
+   * Should the page show the best move now? True when "Highlight best move" is ticked and the
+   * player to move is on Manual. Ask it before asking for a suggestion, and before showing one.
+   */
+  shouldShowBestMove() {
+    return this.#highlight && !this.isAi(this.getState().player);
   }
 
   /** How long a suggestion for a player on Manual thinks, in milliseconds: the effort's time. */
@@ -647,8 +679,12 @@ class MinnieMax {
     this.#bar = {
       undo: root.querySelector(".undo"),
       players: root.querySelector(".players"),
+      highlight: root.querySelector(".highlight input"),
       rows: { 1: row(1), 2: row(2) },
     };
+    this.#bar.highlight.addEventListener("change", () => {
+      this.highlight = this.#bar.highlight.checked;
+    });
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
@@ -667,6 +703,9 @@ class MinnieMax {
     if (!this.#bar) return;
     this.#bar.undo.disabled = this.#undoTo() < 0;
     this.#bar.players.hidden = !this.playAs;
+    this.#bar.highlight.checked = this.#highlight;
+    // With neither player on Manual there's no one to show the best move to.
+    this.#bar.highlight.disabled = this.isAi(1) && this.isAi(2);
     for (const player of [1, 2]) {
       for (const button of this.#bar.rows[player].choices) {
         button.setAttribute("aria-pressed", String(button.dataset.side === this.#sides[player]));
@@ -708,6 +747,11 @@ function checkEfforts(efforts) {
 function checkMaxMovesAhead(n) {
   if (!(n === Infinity || (Number.isInteger(n) && n >= 1))) throw new RangeError(`MinnieMax: maxMovesAhead must be a whole number, 1 or more (or Infinity), not ${JSON.stringify(n)}.`);
   return n;
+}
+
+function checkHighlight(on) {
+  if (typeof on !== "boolean") throw new TypeError(`MinnieMax: highlight must be true or false, not ${JSON.stringify(on)}.`);
+  return on;
 }
 
 function checkMinMoveTime(ms) {
@@ -917,6 +961,38 @@ const CONTROL_BAR = `
       }
     }
 
+    /* "Highlight best move": its own line, apart from the efforts, for whoever is on Manual. */
+    .highlight {
+      align-items: center;
+      color: var(--hl-text, #3a4552);
+      cursor: pointer;
+      display: flex;
+      font-size: 14px;
+      gap: 8px;
+      justify-content: center;
+      margin: 0 auto 16px;
+      user-select: none;
+      width: fit-content;
+    }
+
+    .highlight input {
+      accent-color: var(--hl-accent, #36658c);
+      cursor: inherit;
+      height: 18px;
+      margin: 0;
+      width: 18px;
+    }
+
+    .highlight input:focus-visible {
+      outline: 2px solid var(--hl-accent, #36658c);
+      outline-offset: 2px;
+    }
+
+    .highlight:has(input:disabled) {
+      cursor: default;
+      opacity: 0.45;
+    }
+
     /* New Game and Undo Move. */
     .buttons {
       align-items: center;
@@ -983,6 +1059,7 @@ const CONTROL_BAR = `
     <div class="thinking-orb" part="orb" aria-hidden="true"></div>
   </div>
   </div>
+  <label class="highlight" part="highlight"><input type="checkbox" /> Highlight best move</label>
   <div class="buttons">
     <button type="button" class="reset" part="button">New Game</button>
     <button type="button" class="undo" part="button">Undo Move</button>

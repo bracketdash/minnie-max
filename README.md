@@ -28,6 +28,7 @@ One file, no dependencies, no build step. It works as a plain `<script>` and in 
     // Runs at the start and after every change: draw the board, then ask for advice.
     onChange: ({ minnie }) => {
       draw(minnie.getState());
+      if (!minnie.shouldShowBestMove()) return; // "Highlight best move" is off, or MinnieMax is to move
       minnie.getScoredMoves().then((moves) => {
         if (moves && moves.length) highlight(moves[0].move); // moves[0] is the best
       });
@@ -80,6 +81,7 @@ The rest:
 | `maxMovesAhead` | `Infinity` | The most moves (turns, counting both players) a search looks ahead, however much time is left. Handy in tests, with an effort of `Infinity` milliseconds, to look exactly so many moves ahead. |
 | `minMoveTime` | `333` | The least time, in milliseconds, MinnieMax takes over a move of its own, even when its search is done sooner, so people can follow the game. `0` plays each move as soon as it's worked out. |
 | `playAs` | `true` | Whether the control bar shows its P1 and P2 rows, so someone can play against MinnieMax or watch it play itself. P1 is player 1, who moves first. Set it to `false` to leave them out. |
+| `highlight` | `true` | Whether *Highlight best move* starts ticked. Once someone ticks or unticks it, their choice is saved and wins. |
 | `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
 | `onChange({ minnie })` | | Runs once at the start, then after every change to the game, `p1`, `p2` or `effort`, from your code or from the control bar. Draw everything here. |
 | `onReady({ minnie })` | | Runs once, after the saved game is loaded and the control bar is drawn, before the first `onChange`. |
@@ -107,7 +109,8 @@ Your page only has to stay out of its way:
 - `minnie.isAiTurn()` is `true` while MinnieMax is working out its move. Don't take moves from the board then, and don't ask for advice.
 - `minnie.isDrawByRepetition()` is `true` once the same position, with the same player to move, has come up three times. The game is a draw then: treat it as over, and say so. See "Going round in circles" below.
 - `minnie.p1` and `minnie.p2` are each `"manual"`, `"low"`, `"medium"` or `"high"`. Set them from your own code if you like; that saves them, updates the control bar and runs `onChange`. `minnie.isAi(player)` says whether MinnieMax plays that player.
-- `minnie.aiPlayer` (read only) is the players it plays as one number: `0` for neither, `1` or `2`, or `3` for both. Handy for "no advice while playing against it": `if (minnie.aiPlayer) return;`.
+- `minnie.aiPlayer` (read only) is the players it plays as one number: `0` for neither, `1` or `2`, or `3` for both.
+- `minnie.shouldShowBestMove()` is `true` when the control bar's *Highlight best move* checkbox is ticked and the player to move is on Manual, whether the other side is Manual or MinnieMax. Ask it before asking for advice, and show the best move (and anything else you show about each move, such as win and lose labels) only when it's `true`. Ticking or unticking the checkbox runs `onChange` and saves the choice; while MinnieMax plays both sides the checkbox is grayed out. `minnie.highlight` reads or sets it from code.
 - Undo Move (and `undo()`) goes back to your last turn, taking MinnieMax's reply back too. While it plays both sides there's no turn of yours to go back to, so Undo Move waits.
 
 With `playAs: false` there are no rows in the control bar, but `p1` and `p2` still work from code.
@@ -131,6 +134,7 @@ Only positions reached by moves count: a step that isn't a legal move from the o
 | `replaceState(state, player)` | Swaps the current step for another (to fix the board, or hand over the turn), saves, and runs `onChange`. |
 | `undo()` | Goes back one step, as Undo Move does; playing against MinnieMax, back to your last turn. Returns `false` if there was nothing to undo. |
 | `p1`, `p2`, `isAi(player)`, `aiPlayer`, `isAiTurn()` | Who plays each side, whether MinnieMax plays a player, which players it plays as one number (read only), and whether it's working out its move now. See above. |
+| `highlight`, `shouldShowBestMove()` | Whether *Highlight best move* is ticked (set it from code if you like; that saves it, updates the checkbox and runs `onChange`), and whether to show the best move now: ticked, with a player on Manual to move. |
 | `isDrawByRepetition()` | Whether the current position has come up three times, which makes the game a draw. See above. |
 | `newGame()` | Starts again from `initialState`, as New Game does. |
 | `history` | Every step so far, oldest first. Read it freely; change it with the methods above. |
@@ -140,11 +144,11 @@ Only positions reached by moves count: a step that isn't a legal move from the o
 | `efforts`, `maxMovesAhead`, `minMoveTime` | This game's times for each effort, its most moves ahead, and the least time it takes over a move. Change them whenever you like. |
 | `MinnieMax.efforts` | The default times: `{ low: 450, medium: 900, high: 4600 }`. |
 | `MinnieMax.repeatsForDraw` | How many times one position can come up before the game is a draw: 3. |
-| `MinnieMax.version` | The version, such as `"6.0.1"`. |
+| `MinnieMax.version` | The version, such as `"6.1.0"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
-States are saved with `JSON.stringify`, so keep them to plain data. The control bar takes its colors from the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when the page has them, and neutral ones otherwise. Its parts can also be styled with `::part(button)` (New Game and Undo Move), `::part(players)` (both rows), `::part(player)` (each row), `::part(choice)` (the choices in them; Manual is also `::part(manual)`), `::part(ai-label)` (the "AI" label over Low, Mid and High) and `::part(orb)` (each row's thinking orb).
+States are saved with `JSON.stringify`, so keep them to plain data. The control bar takes its colors from the [Hatchlings design system](https://github.com/bracketdash/hatchlings/tree/main/design)'s `--hl-*` custom properties when the page has them, and neutral ones otherwise. Its parts can also be styled with `::part(button)` (New Game and Undo Move), `::part(players)` (both rows), `::part(player)` (each row), `::part(choice)` (the choices in them; Manual is also `::part(manual)`), `::part(ai-label)` (the "AI" label over Low, Mid and High), `::part(orb)` (each row's thinking orb) and `::part(highlight)` (the *Highlight best move* checkbox and its label).
 
 ## Without a page
 
@@ -207,6 +211,7 @@ The tests check the engine against a plain minimax with no pruning on 60 random 
 
 ## Version history
 
+- **6.1.0:** a *Highlight best move* checkbox in the control bar, on its own line under the P1 and P2 rows. It's for whoever is on Manual, now also while MinnieMax plays the other side, and is grayed out while MinnieMax plays both. `highlight` (in the config and on the instance) and `shouldShowBestMove()` are new; a page that showed advice only when `aiPlayer` was 0 can ask `shouldShowBestMove()` instead. The choice is saved under the game's key plus `-highlight`.
 - **6.0.1:** MinnieMax moves once its search is done, after at least a third of a second (the new `minMoveTime`), instead of waiting out its effort's whole time. The effort is now the most it thinks over a move of its own, not the least, and a row's thinking orb stays lit for the whole of MinnieMax's turn (before, it went dark while MinnieMax waited).
 - **6.0.0:** a row for each player in place of "You play" and Effort: P1 and P2 each choose Manual, or Low, Mid or High for MinnieMax to play them, and each has its own thinking orb. `p1`, `p2`, `isAi()` and `getTimeLimit()` are new; `aiPlayer` is read only; `effort` now sets only how hard suggestions think. See "Upgrading from version 5".
 - **5.2.0:** no more going round in circles. The third time the same position comes up in play, the game is a draw (`isDrawByRepetition()`): pages should show the draw and take no more moves. MinnieMax steers clear of it: a line back to a position the game has already been in scores as a draw, and when its own best move would make the third time, it plays another move at random so the game goes on. See "Upgrading from version 5.1".

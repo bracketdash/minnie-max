@@ -459,12 +459,6 @@ dt code {
   font-weight: 600;
 }
 
-.projects span {
-  color: var(--muted);
-  display: block;
-  font-size: 14px;
-}
-
 .footer {
   color: var(--muted);
   padding-bottom: 40px;
