@@ -176,6 +176,7 @@ All part of [Hatchlings](https://github.com/bracketdash/hatchlings):
 
 - [Boop Helper](https://bracketdash.github.io/hatchlings/apps/boop/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/boop))
 - [Connect Four Helper](https://bracketdash.github.io/hatchlings/apps/connect-four/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/connect-four)): forced wins counted in moves, checked against a brute-force search
+- [Dots and Boxes Helper](https://bracketdash.github.io/hatchlings/apps/dots-and-boxes/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/dots-and-boxes)): extra turns for every box taken, endgames checked against a brute-force search
 - [Gobblet Gobblers Helper](https://bracketdash.github.io/hatchlings/apps/gobblet/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/gobblet)): moves as objects (from the hand or the board, which size, where to)
 - [Mancala Helper](https://bracketdash.github.io/hatchlings/apps/mancala-helper/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/mancala-helper)): extra turns
 - [Pentago Helper](https://bracketdash.github.io/hatchlings/apps/pentago/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/pentago)): a big branching factor (up to 288 moves a turn), kept down by listing moves that lead to the same board once
