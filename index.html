@@ -170,10 +170,12 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dd>What the control bar's buttons do, for your own buttons and shortcuts.</dd>
         <dt><code>aiPlayer</code>, <code>isAiTurn()</code></dt>
         <dd>Who MinnieMax plays for (0 for neither, 3 for both), and whether it's working out its move right now: don't take moves from the board then.</dd>
+        <dt><code>isDrawByRepetition()</code></dt>
+        <dd>Whether the same position has come up three times, which makes the game a draw, so a game where pieces move back and forth can't go round in circles forever. Treat it as over. MinnieMax itself plays another move, at random, rather than make the third time.</dd>
         <dt><code>effort</code>, <code>history</code></dt>
         <dd>How hard it thinks (set it and the control bar follows) and every step so far.</dd>
       </dl>
-      <p>The <a href="https://github.com/bracketdash/minnie-max#readme">README</a> has the details: every argument, styling the control bar, running it in Node, and upgrading from version 4.</p>
+      <p>The <a href="https://github.com/bracketdash/minnie-max#readme">README</a> has the details: every argument, styling the control bar, running it in Node, and upgrading from older versions.</p>
     </section>
 
     <section class="band" aria-labelledby="built">

@@ -104,11 +104,22 @@ On its turn, MinnieMax works out its best move, looking as far ahead as the effo
 Your page only has to stay out of its way:
 
 - `minnie.isAiTurn()` is `true` while MinnieMax is working out its move. Don't take moves from the board then, and don't ask for advice.
+- `minnie.isDrawByRepetition()` is `true` once the same position, with the same player to move, has come up three times. The game is a draw then: treat it as over, and say so. See "Going round in circles" below.
 - `minnie.aiPlayer` is the player it plays for (`0`, `1`, `2`, or `3` for both). Set it from your own code if you like; that saves it and runs `onChange`.
 - `minnie.effort` is how hard it thinks, and so how long it takes over a move. Setting it saves it and runs `onChange`.
 - Undo Move (and `undo()`) goes back to your last turn, taking MinnieMax's reply back too. While it plays both sides there's no turn of yours to go back to, so Undo Move waits.
 
 With `playAs: false` there's no choice in the control bar, but `aiPlayer` still works from code.
+
+### Going round in circles
+
+In some games pieces can move back and forth, so the same position can come up again and again (Quixo, Boop). Two players who each think a move is their best can then swap the same two moves forever, and watching MinnieMax play itself (Neither) never ends. So MinnieMax keeps a draw rule like chess's, and steers its own play away from it:
+
+- **The third time is a draw.** Once the current position, with the same player to move, has come up three times in the game, `isDrawByRepetition()` is `true`, `getScoredMoves()` gets `[]`, and MinnieMax plays no more moves of its own. Undo or New Game carries on from there.
+- **MinnieMax doesn't make that move itself.** When its best move would bring a position up for the third time, MinnieMax plays one of its other moves instead, picked at random, so a game it's playing carries on rather than ending in a draw. Only when every move would do it does the draw stand. Its suggestions are unchanged: a player who wants the draw can still take it.
+- **Going back scores as a draw.** Scoring the current step, a line that leads back to a position the game has already been in scores 0, a draw, so a player who's ahead looks for another way, and a player who's behind may be glad of it. Of two moves with the same score, the one that goes somewhere new comes first.
+
+Only positions reached by moves count: a step that isn't a legal move from the one before it (a board set up or edited by hand, a turn handed over, a new variant) starts the count again. Positions are told apart by `getStateKey` (with the player to move) when the game has one, and by the whole state otherwise. `MinnieMax.repeatsForDraw` is the 3. A game whose positions can never come back, such as Connect Four, never meets either rule.
 
 ### The game
 
@@ -119,13 +130,15 @@ With `playAs: false` there's no choice in the control bar, but `aiPlayer` still 
 | `replaceState(state, player)` | Swaps the current step for another (to fix the board, or hand over the turn), saves, and runs `onChange`. |
 | `undo()` | Goes back one step, as Undo Move does; playing against MinnieMax, back to your last turn. Returns `false` if there was nothing to undo. |
 | `aiPlayer`, `isAiTurn()` | Who MinnieMax plays for, and whether it's working out its move now. See above. |
+| `isDrawByRepetition()` | Whether the current position has come up three times, which makes the game a draw. See above. |
 | `newGame()` | Starts again from `initialState`, as New Game does. |
 | `history` | Every step so far, oldest first. Read it freely; change it with the methods above. |
 | `effort` | `"low"`, `"medium"` or `"high"`. Setting it saves it, updates the control bar and runs `onChange`. |
 | `timeLimit` | The current effort's time, in milliseconds (read only). |
 | `efforts`, `maxMovesAhead` | This game's times for each effort, and its most moves ahead. Change them whenever you like. |
 | `MinnieMax.efforts` | The default times: `{ low: 450, medium: 900, high: 4600 }`. |
-| `MinnieMax.version` | The version, such as `"5.0.0"`. |
+| `MinnieMax.repeatsForDraw` | How many times one position can come up before the game is a draw: 3. |
+| `MinnieMax.version` | The version, such as `"5.2.0"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
@@ -142,6 +155,10 @@ engine.getScoredMoves(state, 1).then((moves) => console.log(moves[0]));
 ```
 
 That's how the tests run, and how a game's own tests can check the advice. To check it against a plain search at an exact depth, take away the time limit and cap the depth instead: `{ maxMovesAhead: 6, efforts: { medium: Infinity } }` looks exactly 6 moves ahead however long it takes.
+
+## Upgrading from version 5.1
+
+Copy in the new file, then, wherever the page decides whether the game is over, add `minnie.isDrawByRepetition()`: show that it's a draw because the same position came up three times, and take no more moves from the board (Undo and New Game still work). Games whose positions can never come back need nothing.
 
 ## Upgrading from version 4
 
@@ -178,6 +195,7 @@ The tests check the engine against a plain minimax with no pruning on 60 random 
 
 ## Version history
 
+- **5.2.0:** no more going round in circles. The third time the same position comes up in play, the game is a draw (`isDrawByRepetition()`): pages should show the draw and take no more moves. MinnieMax steers clear of it: a line back to a position the game has already been in scores as a draw, and when its own best move would make the third time, it plays another move at random so the game goes on. See "Upgrading from version 5.1".
 - **5.1.0:** the "You play" choice is the same in every game, Both, P1, P2 or Neither, and is there without any setup: `players` is no longer needed (and no longer read). `playAs: false` leaves it out.
 - **5.0.0:** one Effort choice (Low, Medium, High) in place of "Think N moves ahead" and the Speed row. Each effort is a time limit (450, 900 and 4600 milliseconds by default, changeable with `efforts`): MinnieMax looks as many moves ahead as it can in that time, and takes at least that long over a move of its own. `movesAhead`, `timeLimit` and `aiDelay` are gone from the config; `maxMovesAhead` caps the depth for tests. The page gets a turn between passes, and a search the game has moved on from stops early with `null`. See "Upgrading from version 4".
 - **4.3.0:** quicker speeds: Normal is now 1 second a move (the default) and Fast half a second; Slow stays at 3 seconds. A speed saved from an older version that is no longer offered goes back to Normal.

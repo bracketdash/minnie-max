@@ -439,6 +439,109 @@ function fakeStorage() {
   eq("a broken effort: the config's", engine(nim, { initialState: 12, localStorageKey: "nim", effort: "low" }).effort, "low");
   delete global.localStorage;
 
+  /* ---------- going round in circles ---------- */
+  // A back-and-forth game: from A, player 1 can only go to B; from B, player 2 can go back to A
+  // or on to C, which ends it. Player 1 likes A (10) and C (3), so player 2 would rather go on to C
+  // than back to A, unless going back to A is a repeat, which is a draw (0).
+  const circle = {
+    getMoves: ({ state }) => ({ A: ["toB"], B: ["back", "on"], C: [] })[state],
+    getNextState: ({ state, move }) => (state === "A" ? { state: "B", player: 2 } : { state: move === "back" ? "A" : "C", player: 1 }),
+    getStateScore: ({ state, player }) => (player === 1 ? { A: 10, B: 0, C: 3 }[state] : 0),
+    isGameOver: ({ state }) => state === "C",
+  };
+  eq("with no history behind it, going back to A scores as usual", (await scored(circle, "B", 2, 1))[0].move, "on");
+  const looped = engine(circle, { initialState: "A", ...exactly(1) });
+  looped.pushState("B", 2);
+  eq("going back to a position the game has been in scores as a draw", pairs(await looped.getScoredMoves()), [["back", 0], ["on", -3]]);
+  for (const memo of [false, true]) {
+    const keyed = engine({ ...circle, ...(memo ? { getStateKey: ({ state }) => state } : {}) }, { initialState: "A", ...exactly(3) });
+    keyed.pushState("B", 2);
+    eq(`looking further ahead, a repeat deeper down is a draw too${memo ? " (with getStateKey)" : ""}`, pairs(await keyed.getScoredMoves()), [["back", 0], ["on", -3]]);
+  }
+  // A page may ask with a copy of the current step (as Quixo does): it's still the current step.
+  const boxed = {
+    getMoves: ({ state }) => circle.getMoves({ state: state.at }),
+    getNextState: ({ state, move }) => { const n = circle.getNextState({ state: state.at, move }); return { state: { at: n.state }, player: n.player }; },
+    getStateScore: ({ state, player }) => circle.getStateScore({ state: state.at, player }),
+    isGameOver: ({ state }) => state.at === "C",
+    getStateKey: ({ state }) => state.at,
+  };
+  const copied = engine(boxed, { initialState: { at: "A" }, ...exactly(1) });
+  copied.pushState({ at: "B" }, 2);
+  eq("asking with a copy of the current step still counts the game so far", (await copied.getScoredMoves({ at: "B" }, 2))[0].move, "back");
+  // Used only to score positions, with no initialState, getStateKey is never asked about a missing one.
+  const scorer = engine(boxed, exactly(1));
+  eq("with no initialState, scoring a position works as before", (await scorer.getScoredMoves({ at: "B" }, 2))[0].move, "on");
+  eq("and it's no draw", scorer.isDrawByRepetition(), false);
+
+  // Ties: a move that goes somewhere new beats one that goes back, whatever getMoves' order.
+  const even = { ...circle, getStateScore: () => 0 };
+  const tied = engine(even, { initialState: "A", ...exactly(2) });
+  tied.pushState("B", 2);
+  eq("of two equal moves, the one that doesn't repeat comes first", (await tied.getScoredMoves()).map((m) => m.move), ["on", "back"]);
+
+  // The third time a position comes up, the game is a draw.
+  const repeats = engine(circle, { initialState: "A", ...exactly(1) });
+  eq("a new game isn't a draw", repeats.isDrawByRepetition(), false);
+  repeats.pushState("B", 2);
+  repeats.pushState("A", 1);
+  repeats.pushState("B", 2);
+  eq("twice isn't a draw yet", repeats.isDrawByRepetition(), false);
+  repeats.pushState("A", 1);
+  eq("three times is", repeats.isDrawByRepetition(), true);
+  eq("and there's nothing to suggest", await repeats.getScoredMoves(), []);
+  repeats.aiPlayer = 3;
+  eq("and it isn't MinnieMax's turn", repeats.isAiTurn(), false);
+  eq("the same board with the other player to move is another position", engine(circle, { initialState: "A" }).isDrawByRepetition(), false);
+  repeats.aiPlayer = 0;
+  repeats.undo();
+  eq("Undo takes the draw back", [repeats.isDrawByRepetition(), repeats.getState().state], [false, "B"]);
+
+  // Only positions reached by moves count. Setting up the same board again (an edit, a new
+  // variant) or handing over the turn starts the count again.
+  const setUp = engine(circle, { initialState: "A", ...exactly(1) });
+  setUp.pushState("B", 2);
+  setUp.pushState("A", 1);
+  setUp.pushState("A", 1); // the board set up again: no move leads from A to A
+  setUp.pushState("B", 2);
+  setUp.pushState("A", 1);
+  eq("a board set up again isn't a repeat", setUp.isDrawByRepetition(), false);
+  eq("and going back scores as usual until the game passes through it again", (await setUp.getScoredMoves("A", 1)).length, 1);
+  setUp.pushState("B", 2);
+  setUp.pushState("A", 1);
+  eq("three times in play since then is a draw", setUp.isDrawByRepetition(), true);
+  const handed = engine(circle, { initialState: "A", ...exactly(1) });
+  for (const [state, player] of [["B", 2], ["A", 1], ["B", 2]]) handed.pushState(state, player);
+  handed.replaceState("B", 1); // the turn handed over
+  handed.pushState("A", 1);
+  eq("handing the turn over starts the count again", handed.isDrawByRepetition(), false);
+
+  // Playing itself, it won't make the move that brings a position up a third time: it plays one of the
+  // others at random, so the game goes on. Here going back is player 2's best (a draw beats losing).
+  const escape = { ...circle, getMoves: ({ state }) => ({ A: ["toB"], B: ["back", "on", "off"], C: [], D: [] })[state], getNextState: ({ state, move }) => (state === "A" ? { state: "B", player: 2 } : { state: { back: "A", on: "C", off: "D" }[move], player: 1 }), getStateScore: ({ state, player }) => (player === 1 ? { A: 10, B: 0, C: 3, D: 5 }[state] : 0), isGameOver: ({ state }) => state === "C" || state === "D" };
+  const random = Math.random;
+  try {
+    for (const [roll, end] of [[0, "C"], [0.99, "D"]]) {
+      Math.random = () => roll;
+      const watching = engine(escape, { initialState: "A", ...exactly(2), aiPlayer: 3 });
+      check(`playing itself, it plays another move at random instead of a third repeat (${end})`, await until(() => escape.isGameOver({ state: watching.getState().state })), watching.history);
+      eq(`and the game ends in play, not in a draw (${end})`, [watching.history.map((step) => step.state).join(""), watching.isDrawByRepetition()], ["ABAB" + end, false]);
+    }
+  } finally {
+    Math.random = random;
+  }
+  const choice = engine(escape, { initialState: "A", ...exactly(2) });
+  for (const [state, player] of [["B", 2], ["A", 1], ["B", 2]]) choice.pushState(state, player);
+  eq("what it suggests is still its best move, going back", (await choice.getScoredMoves())[0].move, "back");
+
+  // Watching it play itself in a game that can only go round: it stops at the third time.
+  const forced = { ...circle, getMoves: ({ state }) => ({ A: ["toB"], B: ["back"] })[state], isGameOver: () => false };
+  const spinning = engine(forced, { initialState: "A", ...exactly(2), aiPlayer: 3 });
+  check("playing itself, it stops when the same position comes up a third time", await until(() => spinning.isDrawByRepetition()), spinning.history);
+  await pause(30);
+  eq("and plays no more", spinning.history.map((step) => step.state).join(""), "ABABA");
+  eq("MinnieMax.repeatsForDraw is 3", MinnieMax.repeatsForDraw, 3);
+
   console.log(passed + " passed, " + failed + " failed");
   process.exitCode = failed ? 1 : 0;
 })();

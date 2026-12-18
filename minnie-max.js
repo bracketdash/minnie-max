@@ -1,4 +1,4 @@
-/* MinnieMax 5.1: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 5.2: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -10,11 +10,15 @@
    The control bar's Effort choice (Low, Medium or High) sets how long it thinks: it looks
    1 move ahead, then 2, then 3, as far as it gets in that time. Its "You play" choice (Both,
    P1, P2 or Neither) lets someone play against it, or watch it play itself: on its turn,
-   MinnieMax plays its best move.
+   MinnieMax plays its best move. A position that comes up a third time ends the game in a
+   draw, so it can't play itself in circles forever.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "5.1.0";
+  static version = "5.2.0";
+
+  /** How many times the same position (and player to move) can come up before the game is a draw. */
+  static repeatsForDraw = 3;
 
   /**
    * How long each effort thinks, in milliseconds. MinnieMax looks as many moves ahead as it can
@@ -50,6 +54,7 @@ class MinnieMax {
   #changes = 0; // counts changes to the game and to the effort, so a stale request can be skipped
   #searches = 0; // how many requests are waiting or running, for the thinking orb
   #bar = null; // the control bar's parts, once mounted
+  #moveSteps = new WeakMap(); // step → { prev, byMove }: whether a move led to it from prev
 
   constructor(config = {}) {
     for (const name of ["getMoves", "getNextState", "getStateScore"]) {
@@ -129,7 +134,19 @@ class MinnieMax {
   isAiTurn() {
     const { state, player } = this.getState();
     const mine = this.#aiPlayer === 3 || (this.#aiPlayer !== 0 && player === this.#aiPlayer);
-    return mine && !this.isGameOver({ minnie: this, state });
+    return mine && !this.isGameOver({ minnie: this, state }) && !this.isDrawByRepetition();
+  }
+
+  /**
+   * Has the current position (with the same player to move) come up three times in this game?
+   * Then the game is a draw: MinnieMax stops playing its own moves and suggests none, so a game
+   * where pieces can move back and forth (Quixo, Boop) can't go round in circles forever.
+   * Undo or New Game carries on from there. Only positions reached by moves count: a new
+   * variant, an edited board or a turn handed over starts the count again. Positions are told
+   * apart by getStateKey when the game has one, and by the whole state otherwise.
+   */
+  isDrawByRepetition() {
+    return this.#timesSeen(this.getState()) >= MinnieMax.repeatsForDraw;
   }
 
   /** The step the game is at now: { state, player }, where player moves next. */
@@ -211,30 +228,60 @@ class MinnieMax {
         setTimeout(() => {
           if (asked !== this.#changes || !this.isAiTurn()) return;
           const { state, player } = this.getState();
-          const next = this.getNextState({ minnie: this, state, player, move: scored[0].move });
-          this.pushState(next.state, next.player);
+          this.#playMove(state, player, scored);
         }, Math.max(0, (Number.isFinite(this.timeLimit) ? this.timeLimit : 0) - (now() - started)));
       },
       (error) => setTimeout(() => { throw error; }), // a rules function threw: let the page see it
     );
   }
 
+  /**
+   * Play the best move, unless it would bring a position up for the third time and end the game in a
+   * draw: then play one of the other moves, at random, so the game carries on. With no other move, the
+   * draw stands.
+   */
+  #playMove(state, player, scored) {
+    const after = scored.map(({ move }) => ({ move, next: this.getNextState({ minnie: this, state, player, move }) }));
+    let pick = after[0];
+    if (this.#endsInDraw(pick.next)) {
+      const others = after.filter(({ next }) => !this.#endsInDraw(next));
+      if (others.length) pick = others[Math.floor(Math.random() * others.length)];
+    }
+    this.pushState(pick.next.state, pick.next.player);
+  }
+
+  /** Would this step, played next, be its position's third time in play? */
+  #endsInDraw({ state, player }) {
+    const key = this.#stepKey(state, player);
+    let times = 1;
+    for (const step of this.#played()) if (this.#stepKey(step.state, step.player) === key) times++;
+    return times >= MinnieMax.repeatsForDraw;
+  }
+
   /** The scored moves, or null if the game (or the effort) changed while it was thinking. */
   async #search(state, player, asked) {
     if (this.isGameOver({ minnie: this, state })) return [];
+    // Scoring the current step, the game so far counts: going back to a position it has already
+    // been in scores as a draw, and a position seen three times is one.
+    const current = this.getState();
+    const isCurrent = (state === current.state && player === current.player) || this.#stepKey(state, player) === this.#stepKey(current.state, current.player);
+    const seen = isCurrent ? this.#seenKeys() : null;
+    if (seen && this.isDrawByRepetition()) return [];
     const moves = this.getMoves({ minnie: this, state, player });
     if (moves.length === 0) return [];
     const goal = this.maxMovesAhead;
     const deadline = now() + this.timeLimit;
     // Look 1 move ahead, then 2, and so on, keeping the deepest answer that finished in time.
-    const search = this.#minimaxSearch(state, player);
+    const search = this.#minimaxSearch(state, player, seen);
     let scores = null;
+    let repeats = null;
     let depth = 1;
     for (; depth <= goal; depth++) {
       try {
         // The first pass always finishes, so there's always an answer.
         const pass = search(moves, depth, scores ? deadline : Infinity);
         scores = pass.scores;
+        repeats = pass.repeats;
         if (!pass.cut) break; // every line ended before this depth: looking further changes nothing
       } catch (error) {
         if (error !== OUT_OF_TIME) throw error;
@@ -248,8 +295,10 @@ class MinnieMax {
     }
     depth = Math.min(depth, goal);
     return moves
-      .map((move, order) => ({ move, score: scores[order], depth, order }))
-      .sort((a, b) => b.score - a.score || a.order - b.order) // best first; ties keep getMoves' order
+      .map((move, order) => ({ move, score: scores[order], depth, order, repeat: repeats[order] }))
+      // Best first. Of moves that score the same, one that goes somewhere new beats one that goes
+      // back to an earlier position; otherwise ties keep getMoves' order.
+      .sort((a, b) => b.score - a.score || a.repeat - b.repeat || a.order - b.order)
       .map(({ move, score, depth }) => ({ move, score, depth }));
   }
 
@@ -268,8 +317,9 @@ class MinnieMax {
      so extra turns work. Every move at the top gets a full search, so every score is exact
      for the depth, not just the best one. With getStateKey, a position reached again is
      looked up rather than searched, and the move that was best there on the shallower pass
-     is tried first, which lets the pruning skip far more. */
-  #minimaxSearch(rootState, player) {
+     is tried first, which lets the pruning skip far more. A position in `seen` (one the game has
+     already been in) scores 0, a draw, since playing on from there could go round in circles. */
+  #minimaxSearch(rootState, player, seen) {
     const score = this.#scorer(player);
     const memo = this.getStateKey ? new Map() : null; // "key|movesRemaining" → { value, bound }
     const bestFirst = this.getStateKey ? new Map() : null; // "key" → index of the best move found there
@@ -289,8 +339,12 @@ class MinnieMax {
       if (deadline !== Infinity && now() > deadline) throw OUT_OF_TIME;
 
       let key, memoKey;
+      if (memo) key = this.getStateKey({ minnie, state, player: toMove });
+      // A position the game has already been in: a draw. (Checked here, where the search goes on
+      // from a position, and for each move at the top, but not at the last position a line looks
+      // at, which would cost much more; the next, deeper pass sees those.)
+      if (seen && seen.has(memo ? key + "|" + toMove : this.#stepKey(state, toMove))) return 0;
       if (memo) {
-        key = this.getStateKey({ minnie, state, player: toMove });
         memoKey = key + "|" + movesRemaining;
         const seen = memo.get(memoKey);
         if (seen) {
@@ -338,11 +392,14 @@ class MinnieMax {
     return (moves, depth, passDeadline) => {
       deadline = passDeadline;
       cut = false;
+      const repeats = [];
       const scores = moves.map((move) => {
         const next = this.getNextState({ minnie, state: rootState, player, move });
-        return value(next.state, next.player, depth - 1, -Infinity, Infinity, player);
+        const repeat = seen && seen.has(this.#stepKey(next.state, next.player)) ? 1 : 0;
+        repeats.push(repeat);
+        return repeat ? 0 : value(next.state, next.player, depth - 1, -Infinity, Infinity, player);
       });
-      return { scores, cut };
+      return { scores, repeats, cut };
     };
   }
 
@@ -355,6 +412,65 @@ class MinnieMax {
   }
 
   /* ---------- the game history ---------- */
+
+  /** A name for a position with `player` to move: getStateKey's, or the whole state as JSON. */
+  #stepKey(state, player) {
+    // A MinnieMax used only to score positions may have no initialState: that step is no position.
+    if (state === undefined || state === null) return "\u0000none|" + player;
+    const key = this.getStateKey ? this.getStateKey({ minnie: this, state, player }) : JSON.stringify(state);
+    return key + "|" + player;
+  }
+
+  /**
+   * The steps that count for repeats: the game as played since the last step that wasn't a move
+   * (a new game, an edited board, a turn handed over), the current step included. So setting up
+   * the same board again, or switching back and forth between variants, never makes a draw.
+   */
+  #played() {
+    let from = this.history.length - 1;
+    while (from > 0 && this.#byMove(from)) from--;
+    return this.history.slice(from);
+  }
+
+  /** Did a move lead from step i - 1 to step i? Remembered for each step, so it's worked out once. */
+  #byMove(i) {
+    const prev = this.history[i - 1];
+    const step = this.history[i];
+    const known = this.#moveSteps.get(step);
+    if (known && known.prev === prev) return known.byMove;
+    let byMove = false;
+    try {
+      const minnie = this;
+      if (!this.isGameOver({ minnie, state: prev.state })) {
+        const key = this.#stepKey(step.state, step.player);
+        byMove = this.getMoves({ minnie, state: prev.state, player: prev.player }).some((move) => {
+          const next = this.getNextState({ minnie, state: prev.state, player: prev.player, move });
+          return this.#stepKey(next.state, next.player) === key;
+        });
+      }
+    } catch (error) {
+      byMove = false; // a saved step the rules can't make sense of: start counting again from it
+    }
+    this.#moveSteps.set(step, { prev, byMove });
+    return byMove;
+  }
+
+  /** The names of every position the game has been in as played, the current one included. */
+  #seenKeys() {
+    return new Set(this.#played().map((step) => this.#stepKey(step.state, step.player)));
+  }
+
+  /** How many times the game, as played, has been in this step's position, this time included. */
+  #timesSeen({ state, player }) {
+    const key = this.#stepKey(state, player);
+    let times = 0;
+    // Quick check first: most positions never come up three times in the whole history.
+    for (const step of this.history) if (this.#stepKey(step.state, step.player) === key) times++;
+    if (times < MinnieMax.repeatsForDraw) return times;
+    times = 0;
+    for (const step of this.#played()) if (this.#stepKey(step.state, step.player) === key) times++;
+    return times;
+  }
 
   /** The step Undo goes back to, or -1 for none. */
   #undoTo() {
