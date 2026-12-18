@@ -82,7 +82,7 @@ const minnie = new MinnieMax({
   el: document.querySelector(".minniemax"),
   localStorageKey: "minniemax-site",
   players: { 1: "X", 2: "O" }, // so the control bar offers to play against MinnieMax, or watch it play itself
-  movesAhead: 9, // the whole game, so every label is exact
+  // No depth to set: Tic-Tac-Toe is small enough to look to the end of the game within any effort's time, so every label is exact.
   onChange: ({ minnie }) => {
     const step = minnie.getState();
     draw(step, minnie.isAiTurn(), minnie.aiPlayer !== 0);

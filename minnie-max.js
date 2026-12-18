@@ -1,4 +1,4 @@
-/* MinnieMax 4.3: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 5.0: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -7,15 +7,21 @@
      onChange: ({ minnie }) => { draw(); minnie.getScoredMoves().then(showBest); },
    });
 
-   Give it players: { 1: "Black", 2: "White" } and the control bar also lets someone play
-   against it, or watch it play itself: on its turn, MinnieMax plays its best move.
+   The control bar's Effort choice (Low, Medium or High) sets how long it thinks: it looks
+   1 move ahead, then 2, then 3, as far as it gets in that time. Give it players:
+   { 1: "Black", 2: "White" } and the control bar also lets someone play against it, or
+   watch it play itself: on its turn, MinnieMax plays its best move.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "4.3.0";
+  static version = "5.0.0";
 
-  /** The control bar's speeds: at least how long MinnieMax takes over a move of its own, in milliseconds. */
-  static speeds = { Slow: 3000, Normal: 1000, Fast: 500 };
+  /**
+   * How long each effort thinks, in milliseconds. MinnieMax looks as many moves ahead as it can
+   * in that time, and takes at least that long over a move of its own, so people can follow
+   * the game. A game can change them with config.efforts.
+   */
+  static efforts = { low: 450, medium: 900, high: 4600 };
 
   // The rules (yours), as given in the config.
   getMoves;
@@ -26,7 +32,10 @@ class MinnieMax {
   isValidState;
 
   // Settings and callbacks, as given in the config. Change them whenever you like.
-  timeLimit;
+  /** This game's time for each effort: MinnieMax.efforts with any config.efforts on top. */
+  efforts;
+  /** The most moves ahead a search looks, however much time is left: Infinity (the default) for no limit. */
+  maxMovesAhead;
   initialState;
   localStorageKey;
   onChange;
@@ -36,10 +45,9 @@ class MinnieMax {
   /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
   history;
 
-  #movesAhead = 4;
+  #effort = "medium";
   #aiPlayer = 0; // the player MinnieMax plays for: 1 or 2, 3 for both, or 0 for neither
-  #aiDelay = MinnieMax.speeds.Normal;
-  #changes = 0; // counts changes to the game and to movesAhead, so a stale request can be skipped
+  #changes = 0; // counts changes to the game and to the effort, so a stale request can be skipped
   #searches = 0; // how many requests are waiting or running, for the thinking orb
   #bar = null; // the control bar's parts, once mounted
 
@@ -56,17 +64,16 @@ class MinnieMax {
     this.isGameOver = config.isGameOver || (() => false);
     this.getStateKey = config.getStateKey || null;
     this.isValidState = config.isValidState || null;
-    this.timeLimit = config.timeLimit || 0;
     this.initialState = config.initialState;
     this.localStorageKey = config.localStorageKey || null;
     this.onChange = config.onChange || null;
     this.el = config.el || null;
     this.players = config.players ? { 1: String(config.players[1]), 2: String(config.players[2]) } : null;
-    // initialMovesAhead is the version 3 name, still read so an old config keeps its depth.
-    this.movesAhead = config.movesAhead ?? config.initialMovesAhead ?? 4;
+    this.efforts = checkEfforts({ ...MinnieMax.efforts, ...config.efforts });
+    this.maxMovesAhead = checkMaxMovesAhead(config.maxMovesAhead ?? Infinity);
     this.history = this.#load() || [this.#firstStep()];
     this.#aiPlayer = checkAiPlayer(this.#loadAiPlayer() ?? config.aiPlayer ?? 0);
-    this.#aiDelay = checkAiDelay(this.#loadAiDelay() ?? config.aiDelay ?? MinnieMax.speeds.Normal);
+    this.#effort = checkEffort(this.#loadEffort() ?? config.effort ?? "medium");
 
     if (this.el) this.#mount();
     if (config.onReady) config.onReady({ minnie: this });
@@ -74,19 +81,28 @@ class MinnieMax {
     this.#autoplay();
   }
 
-  /** How many moves (counting both players) to look ahead: a whole number, 1 or more. */
-  get movesAhead() {
-    return this.#movesAhead;
+  /**
+   * How hard MinnieMax thinks: "low", "medium" or "high", each a time from this.efforts.
+   * Setting it saves it and runs onChange; a move MinnieMax was working out starts again.
+   */
+  get effort() {
+    return this.#effort;
   }
 
-  set movesAhead(n) {
-    const whole = Math.floor(Number(n));
-    if (!(whole >= 1)) throw new RangeError(`MinnieMax: movesAhead must be 1 or more, not ${JSON.stringify(n)}.`);
-    if (whole === this.#movesAhead) return;
-    this.#movesAhead = whole;
+  set effort(effort) {
+    checkEffort(effort);
+    if (effort === this.#effort) return;
+    this.#effort = effort;
     this.#changes++;
+    this.#saveSetting("-effort", effort);
     this.#render();
-    if (this.history) this.#autoplay(); // a move MinnieMax was working out starts again, at the new depth
+    this.#announce();
+    this.#autoplay();
+  }
+
+  /** How long the current effort thinks, in milliseconds. */
+  get timeLimit() {
+    return this.efforts[this.#effort];
   }
 
   /**
@@ -107,23 +123,6 @@ class MinnieMax {
     this.#render();
     this.#announce();
     this.#autoplay();
-  }
-
-  /**
-   * At least how long MinnieMax takes over a move of its own, in milliseconds, so people can
-   * follow the game: one of MinnieMax.speeds from the control bar, or any number from code.
-   * Setting it saves it.
-   */
-  get aiDelay() {
-    return this.#aiDelay;
-  }
-
-  set aiDelay(ms) {
-    checkAiDelay(ms);
-    if (ms === this.#aiDelay) return;
-    this.#aiDelay = ms;
-    this.#saveSetting("-speed", ms);
-    this.#render();
   }
 
   /** Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move. */
@@ -173,8 +172,9 @@ class MinnieMax {
   /**
    * Every legal move for the player to move, each with its score, best first:
    * a Promise of [{ move, score, depth }]. With no arguments it scores the current step.
-   * A finished game has no moves, so it resolves to []. If the game (or movesAhead) changes
-   * before the search starts, the search is skipped and it resolves to null: ask again then.
+   * `depth` is how many moves ahead it looked: as far as it got in the effort's time. A finished
+   * game has no moves, so it resolves to []. Between passes (1 move ahead, 2, 3...) the page gets a
+   * turn, so it stays responsive. If the game (or the effort) changes before the search finishes, the search is skipped and it resolves to null: ask again then.
    */
   getScoredMoves(state, player) {
     if (arguments.length === 0) ({ state, player } = this.getState());
@@ -186,9 +186,9 @@ class MinnieMax {
     const asked = this.#changes;
     this.#thinking(+1);
     return new Promise((resolve, reject) => {
-      afterPaint(() => {
+      afterPaint(async () => {
         try {
-          resolve(asked === this.#changes ? this.#search(state, player) : null);
+          resolve(asked === this.#changes ? await this.#search(state, player, asked) : null);
         } catch (error) {
           reject(error);
         } finally {
@@ -213,24 +213,23 @@ class MinnieMax {
           const { state, player } = this.getState();
           const next = this.getNextState({ minnie: this, state, player, move: scored[0].move });
           this.pushState(next.state, next.player);
-        }, Math.max(0, this.aiDelay - (now() - started)));
+        }, Math.max(0, (Number.isFinite(this.timeLimit) ? this.timeLimit : 0) - (now() - started)));
       },
       (error) => setTimeout(() => { throw error; }), // a rules function threw: let the page see it
     );
   }
 
-  #search(state, player) {
+  /** The scored moves, or null if the game (or the effort) changed while it was thinking. */
+  async #search(state, player, asked) {
     if (this.isGameOver({ minnie: this, state })) return [];
     const moves = this.getMoves({ minnie: this, state, player });
     if (moves.length === 0) return [];
-    const goal = this.#movesAhead;
-    const deadline = this.timeLimit > 0 ? now() + this.timeLimit : Infinity;
-    // With a time limit, look 1 move ahead, then 2, and so on, keeping the deepest
-    // answer that finished in time. Without one, go straight to the full depth.
-    const deepening = deadline !== Infinity;
-    const search = this.#minimaxSearch(state, player, deepening);
+    const goal = this.maxMovesAhead;
+    const deadline = now() + this.timeLimit;
+    // Look 1 move ahead, then 2, and so on, keeping the deepest answer that finished in time.
+    const search = this.#minimaxSearch(state, player);
     let scores = null;
-    let depth = deepening ? 1 : goal;
+    let depth = 1;
     for (; depth <= goal; depth++) {
       try {
         // The first pass always finishes, so there's always an answer.
@@ -242,6 +241,10 @@ class MinnieMax {
         depth--;
         break;
       }
+      if (depth >= goal || now() >= deadline) break;
+      // Let the page handle taps and draw between passes; a change meanwhile makes this answer stale.
+      await pause();
+      if (asked !== this.#changes) return null;
     }
     depth = Math.min(depth, goal);
     return moves
@@ -264,21 +267,20 @@ class MinnieMax {
      take the highest, their opponent the lowest. Who moves next comes from getNextState,
      so extra turns work. Every move at the top gets a full search, so every score is exact
      for the depth, not just the best one. With getStateKey, a position reached again is
-     looked up rather than searched; when deepening, the move that was best there on the
-     shallower pass is tried first, which lets the pruning skip far more. (Without deepening
-     that ordering costs more than it saves, so it's left out.) */
-  #minimaxSearch(rootState, player, deepening) {
+     looked up rather than searched, and the move that was best there on the shallower pass
+     is tried first, which lets the pruning skip far more. */
+  #minimaxSearch(rootState, player) {
     const score = this.#scorer(player);
     const memo = this.getStateKey ? new Map() : null; // "key|movesRemaining" → { value, bound }
-    const bestFirst = this.getStateKey && deepening ? new Map() : null; // "key" → index of the best move found there
+    const bestFirst = this.getStateKey ? new Map() : null; // "key" → index of the best move found there
     const minnie = this;
     let deadline = Infinity;
     let cut = false;
 
     const value = (state, toMove, movesRemaining, alpha, beta, lastPlayer) => {
       if (movesRemaining < 1) {
-        // Only deepening needs to know whether the game went on past here.
-        if (deepening && !cut && !this.isGameOver({ minnie, state })) cut = true;
+        // Whether the game went on past here: if no line did, looking deeper changes nothing.
+        if (!cut && !this.isGameOver({ minnie, state })) cut = true;
         return score(state, movesRemaining, lastPlayer);
       }
       if (this.isGameOver({ minnie, state })) return score(state, movesRemaining, lastPlayer);
@@ -418,10 +420,9 @@ class MinnieMax {
     return [0, 1, 2, 3].includes(saved) ? saved : null;
   }
 
-  #loadAiDelay() {
-    // Only the control bar saves a speed, so one it no longer offers (from an older version) is dropped.
-    const saved = this.#loadSetting("-speed");
-    return Object.values(MinnieMax.speeds).includes(saved) ? saved : null;
+  #loadEffort() {
+    const saved = this.#loadSetting("-effort");
+    return EFFORTS.includes(saved) ? saved : null;
   }
 
   /** A choice from the control bar, saved beside the game under its key plus a suffix. */
@@ -448,25 +449,19 @@ class MinnieMax {
     const root = this.el.shadowRoot || this.el.attachShadow({ mode: "open" });
     root.innerHTML = CONTROL_BAR;
     this.#bar = {
-      value: root.querySelector(".value"),
-      down: root.querySelector(".down"),
       undo: root.querySelector(".undo"),
       orb: root.querySelector(".thinking-orb"),
       playAs: root.querySelector(".play-as"),
       choices: [...root.querySelectorAll(".play-as button")],
-      speed: root.querySelector(".speed"),
-      speeds: [...root.querySelectorAll(".speed button")],
+      efforts: [...root.querySelectorAll(".effort button")],
     };
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
       if (button.dataset.ai) {
         this.aiPlayer = Number(button.dataset.ai);
-      } else if (button.dataset.delay) {
-        this.aiDelay = Number(button.dataset.delay);
-      } else if (button.classList.contains("up") || button.classList.contains("down")) {
-        this.movesAhead += button.classList.contains("up") ? 1 : -1;
-        this.#announce();
+      } else if (button.dataset.effort) {
+        this.effort = button.dataset.effort;
       } else if (button.classList.contains("reset")) {
         this.newGame();
       } else if (button.classList.contains("undo")) {
@@ -478,8 +473,6 @@ class MinnieMax {
 
   #render() {
     if (!this.#bar) return;
-    this.#bar.value.textContent = this.#movesAhead;
-    this.#bar.down.disabled = this.#movesAhead <= 1;
     this.#bar.undo.disabled = this.#undoTo() < 0;
     this.#bar.playAs.hidden = !this.players;
     for (const button of this.#bar.choices) {
@@ -488,10 +481,8 @@ class MinnieMax {
       if ((ai === 1 || ai === 2) && this.players) button.textContent = this.players[ai === 1 ? 2 : 1];
       button.setAttribute("aria-pressed", String(ai === this.#aiPlayer));
     }
-    // How fast MinnieMax moves matters only while it plays.
-    this.#bar.speed.hidden = !this.players || this.#aiPlayer === 0;
-    for (const button of this.#bar.speeds) {
-      button.setAttribute("aria-pressed", String(Number(button.dataset.delay) === this.#aiDelay));
+    for (const button of this.#bar.efforts) {
+      button.setAttribute("aria-pressed", String(button.dataset.effort === this.#effort));
     }
   }
 }
@@ -507,9 +498,24 @@ function checkAiPlayer(player) {
   return player;
 }
 
-function checkAiDelay(ms) {
-  if (!(typeof ms === "number" && ms >= 0 && ms < Infinity)) throw new RangeError(`MinnieMax: aiDelay must be a number of milliseconds, 0 or more, not ${JSON.stringify(ms)}.`);
-  return ms;
+const EFFORTS = ["low", "medium", "high"];
+
+function checkEffort(effort) {
+  if (!EFFORTS.includes(effort)) throw new TypeError(`MinnieMax: effort must be "low", "medium" or "high", not ${JSON.stringify(effort)}.`);
+  return effort;
+}
+
+function checkEfforts(efforts) {
+  for (const [name, ms] of Object.entries(efforts)) {
+    if (!EFFORTS.includes(name)) throw new TypeError(`MinnieMax: efforts can set "low", "medium" and "high", not ${JSON.stringify(name)}.`);
+    if (!(typeof ms === "number" && ms > 0)) throw new RangeError(`MinnieMax: efforts.${name} must be a number of milliseconds, more than 0, not ${JSON.stringify(ms)}.`);
+  }
+  return efforts;
+}
+
+function checkMaxMovesAhead(n) {
+  if (!(n === Infinity || (Number.isInteger(n) && n >= 1))) throw new RangeError(`MinnieMax: maxMovesAhead must be a whole number, 1 or more (or Infinity), not ${JSON.stringify(n)}.`);
+  return n;
 }
 
 function checkPlayer(player) {
@@ -527,14 +533,15 @@ function isQuotaError(error) {
   return !!error && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED" || error.code === 22);
 }
 
+/** A moment for the page (or Node) to do other work: taps, drawing, timers. */
+const pause = () => new Promise((done) => setTimeout(done, 0));
+
 /** Runs fn once the page has had a chance to paint (so the thinking orb shows before a long search). */
 function afterPaint(fn) {
   const visible = typeof document === "object" && !document.hidden;
   if (visible && typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(fn, 0));
   else setTimeout(fn, 0);
 }
-
-const ARROW = '<svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M5 0 10 6H0z" fill="currentColor"/></svg>';
 
 const CONTROL_BAR = `
   <style>
@@ -563,24 +570,13 @@ const CONTROL_BAR = `
       opacity: 0.45;
     }
 
-    .think-x-moves-ahead {
-      align-items: center;
-      color: var(--hl-text, #3a4552);
-      display: flex;
-      font-size: 16px;
-      gap: 12px;
-      justify-content: center;
-      margin: 24px auto 16px;
-      user-select: none;
-    }
-
     [hidden] {
       display: none !important;
     }
 
-    /* You play: Both, Black, White or Neither; and how fast MinnieMax moves. */
+    /* You play: Both, Black, White or Neither; and how hard MinnieMax thinks. */
     .play-as,
-    .speed {
+    .effort {
       align-items: center;
       color: var(--hl-text, #3a4552);
       display: flex;
@@ -591,7 +587,11 @@ const CONTROL_BAR = `
       user-select: none;
     }
 
-    .speed {
+    .effort {
+      margin-bottom: 20px;
+    }
+
+    .play-as:not([hidden]) + .effort {
       margin-top: 12px;
     }
 
@@ -621,59 +621,6 @@ const CONTROL_BAR = `
       background: var(--hl-surface, #fff);
       box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
       color: var(--hl-ink, #1c2530);
-    }
-
-    /* The ▲ N ▼ stepper. */
-    .number {
-      background: var(--hl-surface, #fff);
-      border: 1px solid var(--hl-line-strong, #c5ccd3);
-      border-radius: var(--hl-radius, 8px);
-      box-shadow: var(--hl-shadow-sm, 0 1px 2px rgb(16 24 40 / 0.06));
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      width: 52px;
-    }
-
-    .up,
-    .down {
-      align-items: center;
-      color: var(--hl-muted, #66717d);
-      display: flex;
-      height: 24px;
-      justify-content: center;
-      transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
-    }
-
-    .down svg {
-      transform: rotate(180deg);
-    }
-
-    .up:focus-visible,
-    .down:focus-visible {
-      outline-offset: -2px;
-    }
-
-    .up:not(:disabled):hover,
-    .down:not(:disabled):hover {
-      background: var(--hl-surface-2, #f5f7f9);
-      color: var(--hl-ink, #1c2530);
-    }
-
-    .up:not(:disabled):active,
-    .down:not(:disabled):active {
-      background: var(--hl-surface-3, #eceff3);
-    }
-
-    .value {
-      border-bottom: 1px solid var(--hl-line, #dde2e7);
-      border-top: 1px solid var(--hl-line, #dde2e7);
-      color: var(--hl-ink, #1c2530);
-      font-size: 28px;
-      font-variant-numeric: tabular-nums;
-      font-weight: 600;
-      line-height: 44px;
-      text-align: center;
     }
 
     /* Glows and swirls while the engine is thinking. */
@@ -770,20 +717,13 @@ const CONTROL_BAR = `
       <button type="button" data-ai="3" part="choice">Neither</button>
     </div>
   </div>
-  <div class="speed" part="speed" hidden>
-    <span>Speed</span>
-    <div class="choices" role="group" aria-label="How fast MinnieMax moves">
-      ${Object.entries(MinnieMax.speeds).map(([name, ms]) => `<button type="button" data-delay="${ms}" part="choice">${name}</button>`).join("")}
+  <div class="effort" part="effort">
+    <span>Effort</span>
+    <div class="choices" role="group" aria-label="How hard MinnieMax thinks">
+      <button type="button" data-effort="low" part="choice">Low</button>
+      <button type="button" data-effort="medium" part="choice">Medium</button>
+      <button type="button" data-effort="high" part="choice">High</button>
     </div>
-  </div>
-  <div class="think-x-moves-ahead" part="depth">
-    <span>Think</span>
-    <div class="number" role="group" aria-label="Moves to look ahead">
-      <button type="button" class="up" part="button" aria-label="Look one more move ahead">${ARROW}</button>
-      <output class="value" part="value"></output>
-      <button type="button" class="down" part="button" aria-label="Look one move less ahead">${ARROW}</button>
-    </div>
-    <span>moves ahead:</span>
     <div class="thinking-orb" part="orb" aria-hidden="true"></div>
   </div>
   <div class="buttons">
