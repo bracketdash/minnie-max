@@ -1,4 +1,4 @@
-/* MinnieMax 5.2: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 6: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -7,15 +7,15 @@
      onChange: ({ minnie }) => { draw(); minnie.getScoredMoves().then(showBest); },
    });
 
-   The control bar's Effort choice (Low, Medium or High) sets how long it thinks: it looks
-   1 move ahead, then 2, then 3, as far as it gets in that time. Its "You play" choice (Both,
-   P1, P2 or Neither) lets someone play against it, or watch it play itself: on its turn,
-   MinnieMax plays its best move. A position that comes up a third time ends the game in a
+   The control bar has a row for each player, P1 and P2: Manual (a person plays that side, and
+   MinnieMax suggests moves when both are Manual), or Low, Mid or High (MinnieMax plays it,
+   thinking that long: it looks 1 move ahead, then 2, then 3, as far as it gets in the time).
+   Each row has its own thinking orb. A position that comes up a third time ends the game in a
    draw, so it can't play itself in circles forever.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "5.2.0";
+  static version = "6.0.0";
 
   /** How many times the same position (and player to move) can come up before the game is a draw. */
   static repeatsForDraw = 3;
@@ -44,15 +44,15 @@ class MinnieMax {
   localStorageKey;
   onChange;
   el;
-  /** Does the control bar show its "You play" choice (Both, P1, P2, Neither)? True unless the config says playAs: false. */
+  /** Does the control bar show its P1 and P2 rows (Manual, Low, Mid, High)? True unless the config says playAs: false. */
   playAs;
   /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
   history;
 
-  #effort = "medium";
-  #aiPlayer = 0; // the player MinnieMax plays for: 1 or 2, 3 for both, or 0 for neither
-  #changes = 0; // counts changes to the game and to the effort, so a stale request can be skipped
-  #searches = 0; // how many requests are waiting or running, for the thinking orb
+  #effort = "medium"; // how hard suggestions for a Manual player think
+  #sides = { 1: "manual", 2: "manual" }; // each player: "manual", or the effort MinnieMax plays them at
+  #changes = 0; // counts changes to the game and to the choices, so a stale request can be skipped
+  #searches = { 1: 0, 2: 0 }; // how many requests for each player are waiting or running, for their orbs
   #bar = null; // the control bar's parts, once mounted
   #moveSteps = new WeakMap(); // step → { prev, byMove }: whether a move led to it from prev
 
@@ -76,9 +76,11 @@ class MinnieMax {
     this.playAs = config.playAs !== false;
     this.efforts = checkEfforts({ ...MinnieMax.efforts, ...config.efforts });
     this.maxMovesAhead = checkMaxMovesAhead(config.maxMovesAhead ?? Infinity);
+    if ("aiPlayer" in config) throw new TypeError(AI_PLAYER_GONE);
     this.history = this.#load() || [this.#firstStep()];
-    this.#aiPlayer = checkAiPlayer(this.#loadAiPlayer() ?? config.aiPlayer ?? 0);
-    this.#effort = checkEffort(this.#loadEffort() ?? config.effort ?? "medium");
+    this.#effort = checkEffort(config.effort ?? "medium");
+    const saved = this.#loadSides();
+    for (const player of [1, 2]) this.#sides[player] = saved[player] ?? checkSide(config["p" + player] ?? "manual", "p" + player);
 
     if (this.el) this.#mount();
     if (config.onReady) config.onReady({ minnie: this });
@@ -87,8 +89,47 @@ class MinnieMax {
   }
 
   /**
-   * How hard MinnieMax thinks: "low", "medium" or "high", each a time from this.efforts.
-   * Setting it saves it and runs onChange; a move MinnieMax was working out starts again.
+   * Who plays player 1: "manual" (a person) or "low", "medium" or "high" (MinnieMax, thinking that
+   * hard). Setting it saves it, updates the P1 row and runs onChange; on its turn, MinnieMax moves.
+   */
+  get p1() {
+    return this.#sides[1];
+  }
+
+  set p1(choice) {
+    this.#setSide(1, choice);
+  }
+
+  /** Who plays player 2, the same way as p1. */
+  get p2() {
+    return this.#sides[2];
+  }
+
+  set p2(choice) {
+    this.#setSide(2, choice);
+  }
+
+  /** Does MinnieMax play this player (1 or 2)? */
+  isAi(player) {
+    return this.#sides[checkPlayer(player)] !== "manual";
+  }
+
+  /**
+   * The players MinnieMax plays, as one number: 0 for neither, 1 or 2 for that player, 3 for both.
+   * Read only: choose with p1 and p2.
+   */
+  get aiPlayer() {
+    return (this.isAi(1) ? 1 : 0) + (this.isAi(2) ? 2 : 0);
+  }
+
+  set aiPlayer(player) {
+    throw new TypeError(AI_PLAYER_GONE);
+  }
+
+  /**
+   * How hard MinnieMax thinks over a suggestion for a player on Manual, and for a search with no
+   * control bar: "low", "medium" or "high". "medium" unless the config says otherwise. Setting
+   * it runs onChange, so the page can ask again.
    */
   get effort() {
     return this.#effort;
@@ -99,42 +140,28 @@ class MinnieMax {
     if (effort === this.#effort) return;
     this.#effort = effort;
     this.#changes++;
-    this.#saveSetting("-effort", effort);
-    this.#render();
     this.#announce();
-    this.#autoplay();
+    this.#autoplay(); // a move MinnieMax was working out was dropped with the change: start it again
   }
 
-  /** How long the current effort thinks, in milliseconds. */
+  /** How long a suggestion for a player on Manual thinks, in milliseconds: the effort's time. */
   get timeLimit() {
     return this.efforts[this.#effort];
   }
 
   /**
-   * The player MinnieMax plays for: 1 or 2, 3 to play both sides (against itself), or 0 when it
-   * plays for neither and only gives advice. On its turn it plays its best move by itself.
-   * Setting it saves it and runs onChange.
+   * How long a search for this player thinks, in milliseconds: their own effort's time when
+   * MinnieMax plays them, and the effort's time (for a suggestion) when they're on Manual.
    */
-  get aiPlayer() {
-    return this.#aiPlayer;
-  }
-
-  set aiPlayer(player) {
-    checkAiPlayer(player);
-    if (player === this.#aiPlayer) return;
-    this.#aiPlayer = player;
-    this.#changes++;
-    this.#saveSetting("-ai", player);
-    this.#render();
-    this.#announce();
-    this.#autoplay();
+  getTimeLimit(player) {
+    const side = this.#sides[checkPlayer(player)];
+    return side === "manual" ? this.timeLimit : this.efforts[side];
   }
 
   /** Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move. */
   isAiTurn() {
     const { state, player } = this.getState();
-    const mine = this.#aiPlayer === 3 || (this.#aiPlayer !== 0 && player === this.#aiPlayer);
-    return mine && !this.isGameOver({ minnie: this, state }) && !this.isDrawByRepetition();
+    return this.isAi(player) && !this.isGameOver({ minnie: this, state }) && !this.isDrawByRepetition();
   }
 
   /**
@@ -189,9 +216,9 @@ class MinnieMax {
   /**
    * Every legal move for the player to move, each with its score, best first:
    * a Promise of [{ move, score, depth }]. With no arguments it scores the current step.
-   * `depth` is how many moves ahead it looked: as far as it got in the effort's time. A finished
+   * `depth` is how many moves ahead it looked: as far as it got in the time (getTimeLimit(player)). A finished
    * game has no moves, so it resolves to []. Between passes (1 move ahead, 2, 3...) the page gets a
-   * turn, so it stays responsive. If the game (or the effort) changes before the search finishes, the search is skipped and it resolves to null: ask again then.
+   * turn, so it stays responsive. If the game (or a choice) changes before the search finishes, the search is skipped and it resolves to null: ask again then.
    */
   getScoredMoves(state, player) {
     if (arguments.length === 0) ({ state, player } = this.getState());
@@ -201,7 +228,7 @@ class MinnieMax {
       return Promise.reject(error);
     }
     const asked = this.#changes;
-    this.#thinking(+1);
+    this.#thinking(player, +1);
     return new Promise((resolve, reject) => {
       afterPaint(async () => {
         try {
@@ -209,7 +236,7 @@ class MinnieMax {
         } catch (error) {
           reject(error);
         } finally {
-          this.#thinking(-1);
+          this.#thinking(player, -1);
         }
       });
     });
@@ -222,14 +249,17 @@ class MinnieMax {
     if (!this.isAiTurn()) return;
     const asked = this.#changes;
     const started = now();
+    const mover = this.getState().player;
     this.getScoredMoves().then(
       (scored) => {
         if (!scored || scored.length === 0 || asked !== this.#changes) return;
+        // It takes at least its own effort's time over the move, so people can follow the game.
+        const time = this.getTimeLimit(mover);
         setTimeout(() => {
           if (asked !== this.#changes || !this.isAiTurn()) return;
           const { state, player } = this.getState();
           this.#playMove(state, player, scored);
-        }, Math.max(0, (Number.isFinite(this.timeLimit) ? this.timeLimit : 0) - (now() - started)));
+        }, Math.max(0, (Number.isFinite(time) ? time : 0) - (now() - started)));
       },
       (error) => setTimeout(() => { throw error; }), // a rules function threw: let the page see it
     );
@@ -258,7 +288,7 @@ class MinnieMax {
     return times >= MinnieMax.repeatsForDraw;
   }
 
-  /** The scored moves, or null if the game (or the effort) changed while it was thinking. */
+  /** The scored moves, or null if the game (or a choice) changed while it was thinking. */
   async #search(state, player, asked) {
     if (this.isGameOver({ minnie: this, state })) return [];
     // Scoring the current step, the game so far counts: going back to a position it has already
@@ -270,7 +300,7 @@ class MinnieMax {
     const moves = this.getMoves({ minnie: this, state, player });
     if (moves.length === 0) return [];
     const goal = this.maxMovesAhead;
-    const deadline = now() + this.timeLimit;
+    const deadline = now() + this.getTimeLimit(player);
     // Look 1 move ahead, then 2, and so on, keeping the deepest answer that finished in time.
     const search = this.#minimaxSearch(state, player, seen);
     let scores = null;
@@ -403,12 +433,12 @@ class MinnieMax {
     };
   }
 
-  #thinking(change) {
-    this.#searches += change;
+  /** Lights the thinking orb in the row of the player a search is for. */
+  #thinking(player, change) {
+    this.#searches[player] += change;
     if (!this.#bar) return;
-    const busy = this.#searches > 0;
-    this.#bar.orb.classList.toggle("active", busy);
-    this.el.setAttribute("aria-busy", String(busy));
+    for (const p of [1, 2]) this.#bar.rows[p].orb.classList.toggle("active", this.#searches[p] > 0);
+    this.el.setAttribute("aria-busy", String(this.#searches[1] + this.#searches[2] > 0));
   }
 
   /* ---------- the game history ---------- */
@@ -474,9 +504,10 @@ class MinnieMax {
 
   /** The step Undo goes back to, or -1 for none. */
   #undoTo() {
-    if (this.#aiPlayer === 3) return -1; // it would only play the same move again
+    const ai = { 1: this.isAi(1), 2: this.isAi(2) };
+    if (ai[1] && ai[2]) return -1; // it would only play the same move again
     for (let i = this.history.length - 2; i >= 0; i--) {
-      if (this.#aiPlayer === 0 || this.history[i].player !== this.#aiPlayer) return i;
+      if (!ai[this.history[i].player]) return i;
     }
     return -1;
   }
@@ -531,14 +562,35 @@ class MinnieMax {
     }
   }
 
-  #loadAiPlayer() {
-    const saved = this.#loadSetting("-ai");
-    return [0, 1, 2, 3].includes(saved) ? saved : null;
+  /**
+   * The P1 and P2 choices saved from the control bar: { 1, 2 }, each a choice or null (none, or a
+   * broken one). A game last played with version 5 has "-ai" and "-effort" instead: the players
+   * MinnieMax played then keep that effort, and the rest are Manual.
+   */
+  #loadSides() {
+    const sides = { 1: null, 2: null };
+    for (const player of [1, 2]) {
+      const saved = this.#loadSetting("-p" + player);
+      if (SIDES.includes(saved)) sides[player] = saved;
+    }
+    if (sides[1] || sides[2]) return sides;
+    const ai = this.#loadSetting("-ai");
+    if (![1, 2, 3].includes(ai)) return sides;
+    const effort = this.#loadSetting("-effort");
+    for (const player of [1, 2]) sides[player] = ai === 3 || ai === player ? (EFFORTS.includes(effort) ? effort : "medium") : "manual";
+    return sides;
   }
 
-  #loadEffort() {
-    const saved = this.#loadSetting("-effort");
-    return EFFORTS.includes(saved) ? saved : null;
+  #setSide(player, choice) {
+    checkSide(choice, "p" + player);
+    if (choice === this.#sides[player]) return;
+    this.#sides[player] = choice;
+    this.#changes++;
+    // Both are saved, so a game whose choices came from version 5's settings keeps the other one too.
+    for (const p of [1, 2]) this.#saveSetting("-p" + p, this.#sides[p]);
+    this.#render();
+    this.#announce();
+    this.#autoplay();
   }
 
   /** A choice from the control bar, saved beside the game under its key plus a suffix. */
@@ -564,20 +616,20 @@ class MinnieMax {
   #mount() {
     const root = this.el.shadowRoot || this.el.attachShadow({ mode: "open" });
     root.innerHTML = CONTROL_BAR;
+    const row = (player) => {
+      const el = root.querySelector(`.player[data-player="${player}"]`);
+      return { orb: el.querySelector(".thinking-orb"), choices: [...el.querySelectorAll("button[data-side]")] };
+    };
     this.#bar = {
       undo: root.querySelector(".undo"),
-      orb: root.querySelector(".thinking-orb"),
-      playAs: root.querySelector(".play-as"),
-      choices: [...root.querySelectorAll(".play-as button")],
-      efforts: [...root.querySelectorAll(".effort button")],
+      players: root.querySelector(".players"),
+      rows: { 1: row(1), 2: row(2) },
     };
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (!button || button.disabled) return;
-      if (button.dataset.ai) {
-        this.aiPlayer = Number(button.dataset.ai);
-      } else if (button.dataset.effort) {
-        this.effort = button.dataset.effort;
+      if (button.dataset.side) {
+        this.#setSide(Number(button.closest(".player").dataset.player), button.dataset.side);
       } else if (button.classList.contains("reset")) {
         this.newGame();
       } else if (button.classList.contains("undo")) {
@@ -590,13 +642,11 @@ class MinnieMax {
   #render() {
     if (!this.#bar) return;
     this.#bar.undo.disabled = this.#undoTo() < 0;
-    this.#bar.playAs.hidden = !this.playAs;
-    for (const button of this.#bar.choices) {
-      const ai = Number(button.dataset.ai);
-      button.setAttribute("aria-pressed", String(ai === this.#aiPlayer));
-    }
-    for (const button of this.#bar.efforts) {
-      button.setAttribute("aria-pressed", String(button.dataset.effort === this.#effort));
+    this.#bar.players.hidden = !this.playAs;
+    for (const player of [1, 2]) {
+      for (const button of this.#bar.rows[player].choices) {
+        button.setAttribute("aria-pressed", String(button.dataset.side === this.#sides[player]));
+      }
     }
   }
 }
@@ -607,12 +657,16 @@ const OUT_OF_TIME = Symbol("out of time");
 
 const now = () => (typeof performance === "object" ? performance.now() : Date.now());
 
-function checkAiPlayer(player) {
-  if (![0, 1, 2, 3].includes(player)) throw new TypeError(`MinnieMax: aiPlayer must be 0, 1, 2 or 3, not ${JSON.stringify(player)}.`);
-  return player;
-}
-
 const EFFORTS = ["low", "medium", "high"];
+/** What each player's row offers: Manual (a person plays them) or an effort for MinnieMax. */
+const SIDES = ["manual", ...EFFORTS];
+
+const AI_PLAYER_GONE = "MinnieMax: since version 6, aiPlayer is read only and not part of the config. Choose who plays each side with p1 and p2: \"manual\", \"low\", \"medium\" or \"high\".";
+
+function checkSide(choice, name) {
+  if (!SIDES.includes(choice)) throw new TypeError(`MinnieMax: ${name} must be "manual", "low", "medium" or "high", not ${JSON.stringify(choice)}.`);
+  return choice;
+}
 
 function checkEffort(effort) {
   if (!EFFORTS.includes(effort)) throw new TypeError(`MinnieMax: effort must be "low", "medium" or "high", not ${JSON.stringify(effort)}.`);
@@ -688,25 +742,64 @@ const CONTROL_BAR = `
       display: none !important;
     }
 
-    /* You play: Both, Black, White or Neither; and how hard MinnieMax thinks. */
-    .play-as,
-    .effort {
+    /* A row for each player: Manual, or MinnieMax at Low, Mid or High, and its thinking orb. */
+    .players {
       align-items: center;
       color: var(--hl-text, #3a4552);
       display: flex;
-      font-size: 16px;
-      gap: 12px;
-      justify-content: center;
-      margin: 24px auto 0;
+      flex-direction: column;
+      gap: 8px;
+      margin: 24px auto 20px;
       user-select: none;
     }
 
-    .effort {
-      margin-bottom: 20px;
+    .player {
+      align-items: center;
+      display: flex;
+      gap: 6px;
     }
 
-    .play-as:not([hidden]) + .effort {
-      margin-top: 12px;
+    .player .who {
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+      margin-right: 4px;
+      min-width: 20px;
+    }
+
+    /* The three AI choices sit together under an "AI" label whose line spans them, so Manual
+       reads as a different kind of choice, not a lesser one. */
+    .ai {
+      position: relative;
+    }
+
+    .ai-label {
+      align-items: center;
+      bottom: calc(100% + 3px);
+      color: var(--hl-muted, #66717d);
+      display: flex;
+      font-size: 11px;
+      font-weight: 600;
+      gap: 6px;
+      left: 4px;
+      letter-spacing: 0.06em;
+      line-height: 14px;
+      position: absolute;
+      right: 4px;
+    }
+
+    .ai-label::before,
+    .ai-label::after {
+      border-top: 1px solid var(--hl-line-strong, #c5ccd3);
+      content: "";
+      flex: 1;
+    }
+
+    .player + .player .ai-label {
+      display: none;
+    }
+
+    .players:not([hidden]) .player:first-child {
+      margin-top: 18px;
     }
 
     .choices {
@@ -723,7 +816,7 @@ const CONTROL_BAR = `
       font-size: 14px;
       font-weight: 500;
       height: 30px;
-      padding: 0 10px;
+      padding: 0 8px;
       transition: background-color var(--hl-ease, 140ms ease), color var(--hl-ease, 140ms ease);
     }
 
@@ -737,16 +830,23 @@ const CONTROL_BAR = `
       color: var(--hl-ink, #1c2530);
     }
 
+    /* Manual: the same shape, drawn as an outline rather than filled. */
+    .choices.manual {
+      background: none;
+      box-shadow: inset 0 0 0 1px var(--hl-line-strong, #c5ccd3);
+    }
+
     /* Glows and swirls while the engine is thinking. */
     .thinking-orb {
       background: var(--hl-surface-3, #eceff3);
       border-radius: 50%;
       flex: none;
-      height: 36px;
+      height: 28px;
+      margin-left: 4px;
       overflow: hidden;
       position: relative;
       transition: background-color 0.6s ease, transform 0.6s ease;
-      width: 36px;
+      width: 28px;
     }
 
     .thinking-orb::before {
@@ -822,23 +922,37 @@ const CONTROL_BAR = `
       box-shadow: none;
     }
   </style>
-  <div class="play-as" part="players" hidden>
-    <span>You play</span>
-    <div class="choices" role="group" aria-label="Who you play">
-      <button type="button" data-ai="0" part="choice">Both</button>
-      <button type="button" data-ai="2" part="choice" aria-label="Player 1, who moves first">P1</button>
-      <button type="button" data-ai="1" part="choice" aria-label="Player 2">P2</button>
-      <button type="button" data-ai="3" part="choice">Neither</button>
+  <div class="players" part="players">
+  <div class="player" data-player="1" part="player" role="group" aria-label="P1, player 1, who moves first">
+    <span class="who" aria-hidden="true">P1</span>
+    <div class="choices manual">
+      <button type="button" data-side="manual" part="choice manual">Manual</button>
     </div>
-  </div>
-  <div class="effort" part="effort">
-    <span>Effort</span>
-    <div class="choices" role="group" aria-label="How hard MinnieMax thinks">
-      <button type="button" data-effort="low" part="choice">Low</button>
-      <button type="button" data-effort="medium" part="choice">Medium</button>
-      <button type="button" data-effort="high" part="choice">High</button>
+    <div class="ai">
+      <span class="ai-label" part="ai-label" aria-hidden="true">AI</span>
+      <div class="choices">
+        <button type="button" data-side="low" part="choice" aria-label="AI, Low">Low</button>
+        <button type="button" data-side="medium" part="choice" aria-label="AI, Mid">Mid</button>
+        <button type="button" data-side="high" part="choice" aria-label="AI, High">High</button>
+      </div>
     </div>
     <div class="thinking-orb" part="orb" aria-hidden="true"></div>
+  </div>
+  <div class="player" data-player="2" part="player" role="group" aria-label="P2, player 2">
+    <span class="who" aria-hidden="true">P2</span>
+    <div class="choices manual">
+      <button type="button" data-side="manual" part="choice manual">Manual</button>
+    </div>
+    <div class="ai">
+      <span class="ai-label" part="ai-label" aria-hidden="true">AI</span>
+      <div class="choices">
+        <button type="button" data-side="low" part="choice" aria-label="AI, Low">Low</button>
+        <button type="button" data-side="medium" part="choice" aria-label="AI, Mid">Mid</button>
+        <button type="button" data-side="high" part="choice" aria-label="AI, High">High</button>
+      </div>
+    </div>
+    <div class="thinking-orb" part="orb" aria-hidden="true"></div>
+  </div>
   </div>
   <div class="buttons">
     <button type="button" class="reset" part="button">New Game</button>

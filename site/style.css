@@ -1,6 +1,8 @@
-/* The MinnieMax site: warm cream and polka-dot red, from the logo. */
+/* The MinnieMax site: warm cream and polka-dot red, from the logo.
+   Light or dark comes from data-theme on <html>: the line in <head> sets it before the page
+   paints, from the switch's saved choice or else the device's setting. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #fbf3e6;
   --cream: #f8e6c9;
   --surface: #fffaf2;
@@ -32,26 +34,25 @@
   --hl-muted: var(--muted);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1d1814;
-    --cream: #2a221c;
-    --surface: #2f2721;
-    --ink: #f6ece0;
-    --text: #e0d3c3;
-    --muted: #b3a293;
-    --line: #42372e;
-    --red: #ec7a5c;
-    --red-press: #f29a80;
-    --red-soft: #4a2a21;
-    --win: #74c995;
-    --lose: #f08c78;
-    --code-bg: #14100d;
-    --hl-accent-hover: #f08a6e;
-    --hl-surface-2: #382e27;
-    --hl-surface-3: #42372e;
-    --hl-line-strong: #56493e;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1d1814;
+  --cream: #2a221c;
+  --surface: #2f2721;
+  --ink: #f6ece0;
+  --text: #e0d3c3;
+  --muted: #b3a293;
+  --line: #42372e;
+  --red: #ec7a5c;
+  --red-press: #f29a80;
+  --red-soft: #4a2a21;
+  --win: #74c995;
+  --lose: #f08c78;
+  --code-bg: #14100d;
+  --hl-accent-hover: #f08a6e;
+  --hl-surface-2: #382e27;
+  --hl-surface-3: #42372e;
+  --hl-line-strong: #56493e;
 }
 
 * {
@@ -125,6 +126,36 @@ code {
 .hero {
   background: var(--cream);
   border-bottom: 1px solid var(--line);
+  position: relative;
+}
+
+/* The light / dark switch, added by site.js at the top right of the hero. */
+.theme-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  height: 40px;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  transition: background-color 140ms ease, color 140ms ease;
+  width: 40px;
+}
+
+.theme-toggle svg {
+  height: 20px;
+  width: 20px;
+}
+
+.theme-toggle:hover {
+  background: var(--hl-surface-3);
+  color: var(--ink);
 }
 
 .hero-grid {
@@ -197,11 +228,9 @@ h1 {
   color: #fff;
 }
 
-@media (prefers-color-scheme: dark) {
-  .button.primary,
-  .button.primary:hover {
-    color: #1d1814;
-  }
+:root[data-theme="dark"] .button.primary,
+:root[data-theme="dark"] .button.primary:hover {
+  color: #1d1814;
 }
 
 .facts {

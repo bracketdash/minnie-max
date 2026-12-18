@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MinnieMax: a look-ahead engine for two-player games</title>
   <meta name="description" content="Describe your game's rules; MinnieMax suggests the best move. One small JavaScript file with a built-in control bar, saved games and undo. No dependencies, no build step.">
-  <meta name="theme-color" content="#f8e6c9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1d1814" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8e6c9">
+  <script>{ let t; try { t = localStorage.getItem("minniemax-theme"); } catch (e) {} document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }</script>
   <meta property="og:title" content="MinnieMax">
   <meta property="og:description" content="A tiny look-ahead engine and control bar for two-player games. Describe the rules; MinnieMax suggests the best move.">
   <meta property="og:image" content="https://bracketdash.github.io/minnie-max/site/logo.webp">
@@ -18,9 +18,9 @@
     <div class="wrap hero-grid">
       <img class="hero-logo" src="site/logo.webp" width="480" height="480" alt="The MinnieMax logo: a girl in round glasses thinking over a chessboard">
       <div>
-        <p class="eyebrow">MinnieMax <span id="version">5</span></p>
+        <p class="eyebrow">MinnieMax <span id="version">6</span></p>
         <h1>Give your two-player game a coach.</h1>
-        <p class="lede">Describe the rules in four small functions. MinnieMax looks ahead, suggests the best move, and gives players a control bar with an <em>Effort</em> choice, <em>New Game</em> and <em>Undo Move</em>, with every game saved between visits.</p>
+        <p class="lede">Describe the rules in four small functions. MinnieMax looks ahead, suggests the best move, and gives players a control bar with a row for each player (<em>Manual</em>, or MinnieMax at <em>Low</em>, <em>Mid</em> or <em>High</em>), <em>New Game</em> and <em>Undo Move</em>, with every game saved between visits.</p>
         <div class="actions">
           <a class="button primary" href="minnie-max.js" download>Download minnie-max.js</a>
           <a class="button" href="https://github.com/bracketdash/minnie-max">View on GitHub</a>
@@ -41,8 +41,8 @@
       <div>
         <h2 id="try">Try it</h2>
         <p>Play either side. MinnieMax highlights the best move and labels every square with what it leads to if both players play their best from there.</p>
-        <p>Or play against it: choose P1 (X, who moves first) or P2 (O) under the board, and MinnieMax plays the other side. Choose Neither to watch it play both sides. Switch any time, even mid-game.</p>
-        <p>Make a mistake on purpose, then press Undo Move. Pick an effort: how long MinnieMax thinks, and so how fast it moves when it plays. Tic-Tac-Toe is small enough that even Low sees every game to its end. Reload the page and your game is still here.</p>
+        <p>Or play against it: under the board, set P2 (O) to Low, Mid or High and MinnieMax plays O while you play X, who moves first. Set P1 instead and it opens the game. Set both, each at its own effort, to watch it play itself. Switch any time, even mid-game.</p>
+        <p>Make a mistake on purpose, then press Undo Move. The effort is how long MinnieMax thinks, and so how fast it moves. Tic-Tac-Toe is small enough that even Low sees every game to its end. Reload the page and your game is still here.</p>
         <p class="small">The rules of this game are about 20 lines. The board, the control bar, saving and undo come with MinnieMax.</p>
       </div>
       <div class="game">
@@ -146,8 +146,10 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dd>Where the game is saved. Leave it out to save nothing.</dd>
         <dt><code>initialState</code></dt>
         <dd>The position a new game starts from.</dd>
+        <dt><code>p1</code>, <code>p2</code></dt>
+        <dd>Who plays each side at first: <code>"manual"</code> (a person, if you leave it out) or <code>"low"</code>, <code>"medium"</code> or <code>"high"</code> (MinnieMax, thinking that hard). Each effort is a time limit, and MinnieMax looks as many moves ahead as it can in that time. Players change them from the control bar.</dd>
         <dt><code>effort</code></dt>
-        <dd>How hard MinnieMax thinks: <code>"low"</code>, <code>"medium"</code> (if you leave it out) or <code>"high"</code>. Each is a time limit, and MinnieMax looks as many moves ahead as it can in that time. Players can change it from the control bar.</dd>
+        <dd>How hard suggestions think while both players are on Manual: <code>"medium"</code> if you leave it out.</dd>
         <dt><code>efforts</code></dt>
         <dd>Your own times for any of them, in milliseconds. The defaults are <code>{ low: 450, medium: 900, high: 4600 }</code>.</dd>
         <dt><code>isValidState({ state, player })</code></dt>
@@ -155,7 +157,7 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dt><code>onChange({ minnie })</code></dt>
         <dd>Runs at the start and after every change to the game. Draw everything here.</dd>
         <dt><code>playAs</code></dt>
-        <dd>The control bar's "You play" choice, Both, P1, P2 or Neither, is there for every game: someone can play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides. Set <code>playAs: false</code> to leave it out. Its moves take at least the effort's time, so they're easy to follow.</dd>
+        <dd>The control bar's P1 and P2 rows are there for every game, each with its own thinking orb: someone can play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides, each at its own effort. Set <code>playAs: false</code> to leave them out. Its moves take at least their effort's time, so they're easy to follow.</dd>
       </dl>
 
       <h3>What you can call</h3>
@@ -168,12 +170,12 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dd>Add a step, or swap the current one. Both save and run <code>onChange</code>.</dd>
         <dt><code>undo()</code>, <code>newGame()</code></dt>
         <dd>What the control bar's buttons do, for your own buttons and shortcuts.</dd>
-        <dt><code>aiPlayer</code>, <code>isAiTurn()</code></dt>
-        <dd>Who MinnieMax plays for (0 for neither, 3 for both), and whether it's working out its move right now: don't take moves from the board then.</dd>
+        <dt><code>p1</code>, <code>p2</code>, <code>aiPlayer</code>, <code>isAiTurn()</code></dt>
+        <dd>Who plays each side (set them and the control bar follows), which players MinnieMax plays (0 for neither, 3 for both), and whether it's working out its move right now: don't take moves from the board then.</dd>
         <dt><code>isDrawByRepetition()</code></dt>
         <dd>Whether the same position has come up three times, which makes the game a draw, so a game where pieces move back and forth can't go round in circles forever. Treat it as over. MinnieMax itself plays another move, at random, rather than make the third time.</dd>
-        <dt><code>effort</code>, <code>history</code></dt>
-        <dd>How hard it thinks (set it and the control bar follows) and every step so far.</dd>
+        <dt><code>history</code></dt>
+        <dd>Every step so far.</dd>
       </dl>
       <p>The <a href="https://github.com/bracketdash/minnie-max#readme">README</a> has the details: every argument, styling the control bar, running it in Node, and upgrading from older versions.</p>
     </section>
