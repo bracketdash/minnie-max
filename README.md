@@ -2,7 +2,7 @@
 
 A minimalist JavaScript look-ahead engine and control bar for two-player, turn-based games with no hidden information or dice. You describe the rules; MinnieMax suggests the best move, keeps the game history (saved between visits) and gives players *Think N moves ahead*, *New Game* and *Undo Move* controls.
 
-![Minnie Max](./logo.png)
+![The MinnieMax logo](./logo.png)
 
 **[Try it and read the guide on the MinnieMax site.](https://bracketdash.github.io/minnie-max/)**
 

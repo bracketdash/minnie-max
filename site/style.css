@@ -1,4 +1,4 @@
-/* The MinnieMax site: warm cream and polka-dot red, from Minnie's portrait. */
+/* The MinnieMax site: warm cream and polka-dot red, from the logo. */
 :root {
   color-scheme: light dark;
   --bg: #fbf3e6;
@@ -283,7 +283,7 @@ h1 {
   color: var(--red);
 }
 
-/* Minnie's suggestion. */
+/* The suggested move. */
 .board button.best {
   background: var(--red-soft);
   border-color: var(--red);

@@ -57,7 +57,7 @@ function draw({ state, player }, thinking, playing) {
   const won = winner(state);
   if (won) statusEl.textContent = won.toUpperCase() + " wins! Press New Game to play again.";
   else if (!state.includes(".")) statusEl.textContent = "A draw. Nobody can win against best play.";
-  else if (thinking) statusEl.textContent = "Minnie is thinking about " + MARK[player].toUpperCase() + "'s move…";
+  else if (thinking) statusEl.textContent = "MinnieMax is thinking about " + MARK[player].toUpperCase() + "'s move…";
   else if (playing) statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + ".";
   else statusEl.textContent = MARK[player].toUpperCase() + " to move…";
 }
@@ -65,7 +65,7 @@ function draw({ state, player }, thinking, playing) {
 /** Highlights the best move and labels every empty square. */
 function advise(moves, player) {
   const best = moves[0].move; // ties keep getMoves' order: center, corners, edges
-  statusEl.textContent = MARK[player].toUpperCase() + " to move. Minnie suggests the highlighted square.";
+  statusEl.textContent = MARK[player].toUpperCase() + " to move. MinnieMax suggests the highlighted square.";
   for (const { move, score } of moves) {
     const kind = score > WIN / 2 ? "win" : score < -WIN / 2 ? "lose" : "draw";
     const label = document.createElement("small");
@@ -81,12 +81,12 @@ const minnie = new MinnieMax({
   ...rules,
   el: document.querySelector(".minniemax"),
   localStorageKey: "minniemax-site",
-  players: { 1: "X", 2: "O" }, // so the control bar offers to play against Minnie, or watch her play herself
+  players: { 1: "X", 2: "O" }, // so the control bar offers to play against MinnieMax, or watch it play itself
   movesAhead: 9, // the whole game, so every label is exact
   onChange: ({ minnie }) => {
     const step = minnie.getState();
     draw(step, minnie.isAiTurn(), minnie.aiPlayer !== 0);
-    if (minnie.aiPlayer) return; // playing against Minnie: no advice, she plays her own moves
+    if (minnie.aiPlayer) return; // playing against MinnieMax: no advice, it plays its own moves
     minnie.getScoredMoves().then((moves) => {
       if (moves && moves.length) advise(moves, step.player);
     });
