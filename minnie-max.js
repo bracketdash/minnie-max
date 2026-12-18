@@ -1,4 +1,4 @@
-/* MinnieMax 4.2: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 4.3: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -12,10 +12,10 @@
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "4.2.0";
+  static version = "4.3.0";
 
   /** The control bar's speeds: at least how long MinnieMax takes over a move of its own, in milliseconds. */
-  static speeds = { Slow: 3000, Normal: 2000, Fast: 1000 };
+  static speeds = { Slow: 3000, Normal: 1000, Fast: 500 };
 
   // The rules (yours), as given in the config.
   getMoves;
@@ -419,8 +419,9 @@ class MinnieMax {
   }
 
   #loadAiDelay() {
+    // Only the control bar saves a speed, so one it no longer offers (from an older version) is dropped.
     const saved = this.#loadSetting("-speed");
-    return typeof saved === "number" && saved >= 0 && saved < Infinity ? saved : null;
+    return Object.values(MinnieMax.speeds).includes(saved) ? saved : null;
   }
 
   /** A choice from the control bar, saved beside the game under its key plus a suffix. */

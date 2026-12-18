@@ -393,7 +393,7 @@ function fakeStorage() {
   await rejects("in the config too", () => engine(nim, { initialState: 3, aiPlayer: "2" }), /aiPlayer must be 0, 1, 2 or 3/);
 
   // How fast it moves.
-  eq("it takes at least 2 seconds over a move unless told otherwise: Normal", [engine(nim, {}).aiDelay, MinnieMax.speeds], [2000, { Slow: 3000, Normal: 2000, Fast: 1000 }]);
+  eq("it takes at least 1 second over a move unless told otherwise: Normal", [engine(nim, {}).aiDelay, MinnieMax.speeds], [1000, { Slow: 3000, Normal: 1000, Fast: 500 }]);
   const quick = engine(nim, { initialState: 9, movesAhead: 4, aiDelay: 3000, aiPlayer: 2 });
   quick.pushState(6, 2);
   await pause(30);
@@ -419,6 +419,10 @@ function fakeStorage() {
   eq("and the speed, beside it", [localStorage.getItem("nim-speed"), engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 500 }).aiDelay], ["3000", 3000]);
   localStorage.setItem("nim-speed", '"slow"');
   eq("a broken speed: the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 500 }).aiDelay, 500);
+  localStorage.setItem("nim-speed", "2000");
+  eq("a speed the control bar no longer offers (Normal before 4.3): the config's", engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 500 }).aiDelay, 500);
+  localStorage.setItem("nim-speed", "500");
+  eq("a speed it offers is kept", engine(nim, { initialState: 12, localStorageKey: "nim", aiDelay: 3000 }).aiDelay, 500);
   delete global.localStorage;
 
   console.log(passed + " passed, " + failed + " failed");
