@@ -101,7 +101,6 @@
     const minnie = new MinnieMax({
       el: document.querySelector(".minniemax"),
       localStorageKey: "minniemax-demo",
-      players: { 1: "X", 2: "O" }, // adds "You play: Both, X, O or Neither" to the control bar
       // Tic-Tac-Toe is small: every effort looks to the end of the game, so every score is exact.
       initialState: ".........",
       getMoves: ({ state }) => [4, 0, 2, 6, 8, 1, 3, 5, 7].filter((i) => state[i] === "."), // likely best first

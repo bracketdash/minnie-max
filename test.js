@@ -420,7 +420,7 @@ function fakeStorage() {
   eq("at Medium (3 seconds here) it's still thinking", quick.getState(), { state: 6, player: 2 });
   quick.effort = "low";
   check("setting a lower effort: its move comes sooner", await until(() => quick.getState().state === 4), quick.history);
-  eq("players are kept as names", engine(nim, { players: { 1: "Black", 2: 2 } }).players, { 1: "Black", 2: "2" });
+  eq("the \"You play\" choice is there unless the config says playAs: false", [engine(nim).playAs, engine(nim, { playAs: false }).playAs], [true, false]);
 
   global.localStorage = fakeStorage();
   const saved = engine(nim, { initialState: 12, localStorageKey: "nim", aiPlayer: 0 });

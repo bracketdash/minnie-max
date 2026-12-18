@@ -77,7 +77,7 @@ The rest:
 | `effort` | `"medium"` | How hard MinnieMax thinks: `"low"`, `"medium"` or `"high"`. Players can change it with the control bar; a choice saved from there wins over this. |
 | `efforts` | `MinnieMax.efforts` | This game's time for each effort, in milliseconds, for any you want to change: `{ high: 8000 }` gives High 8 seconds and keeps the others. The defaults are `{ low: 450, medium: 900, high: 4600 }`. |
 | `maxMovesAhead` | `Infinity` | The most moves (turns, counting both players) a search looks ahead, however much time is left. Handy in tests, with an effort of `Infinity` milliseconds, to look exactly so many moves ahead. |
-| `players` | none | The two players' names, such as `{ 1: "Black", 2: "White" }`. With them, the control bar also asks "You play: Both, Black, White or Neither", so someone can play against MinnieMax or watch it play itself. |
+| `playAs` | `true` | Whether the control bar asks "You play: Both, P1, P2 or Neither", so someone can play against MinnieMax or watch it play itself. P1 is player 1, who moves first. Set it to `false` to leave the choice out. |
 | `aiPlayer` | `0` | The player MinnieMax plays for: `1` or `2`, `3` for both, or `0` for neither. A choice saved from the control bar wins over this. |
 | `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
 | `onChange({ minnie })` | | Runs once at the start, then after every change to the game, the effort or who MinnieMax plays for, from your code or from the control bar. Draw everything here. |
@@ -95,7 +95,7 @@ The rest:
 
 ### Playing against MinnieMax
 
-Give the config `players`, and the control bar starts with a choice: **You play Both** (MinnieMax only advises, as without it), one of the two players, and MinnieMax plays the other, or **Neither**, and MinnieMax plays both sides while you watch. It can be changed at any time, even mid-game.
+The control bar starts with a choice: **You play Both** (MinnieMax only advises), **P1** or **P2** (player 1, who moves first, or player 2), and MinnieMax plays the other, or **Neither**, and MinnieMax plays both sides while you watch. Every game gets the same four, so there's nothing to set up. It can be changed at any time, even mid-game.
 
 The effort sets its pace too: a move of its own takes at least the effort's time (about half a second, 1 second or 4.6 seconds), even when the search is over sooner, so people can follow the game. Both choices are saved beside the game, under its key plus `-ai` and `-effort`.
 
@@ -108,7 +108,7 @@ Your page only has to stay out of its way:
 - `minnie.effort` is how hard it thinks, and so how long it takes over a move. Setting it saves it and runs `onChange`.
 - Undo Move (and `undo()`) goes back to your last turn, taking MinnieMax's reply back too. While it plays both sides there's no turn of yours to go back to, so Undo Move waits.
 
-Without `players` there's no choice in the control bar, but `aiPlayer` still works from code.
+With `playAs: false` there's no choice in the control bar, but `aiPlayer` still works from code.
 
 ### The game
 
@@ -151,6 +151,7 @@ Version 5 swaps "Think N moves ahead" and the Speed row for one Effort choice, w
 - **`depth` still says how far it looked**, so a hint like "looking 6 moves ahead" keeps working, though the number now depends on the time.
 - **Setting `minnie.effort` runs `onChange`**, as the control bar always did for its depth.
 - **A search can now come back `null` partway through**, when the game changes while it thinks, not only before it starts. Pages that already ignore `null` need no change.
+- **`players` can go** (since 5.1). The "You play" choice is there for every game, labeled Both, P1, P2 and Neither; `playAs: false` leaves it out.
 - **Tests that need an exact depth** use `maxMovesAhead` with no time limit: `{ maxMovesAhead: 6, efforts: { medium: Infinity } }`.
 - **The control bar** has an Effort row (`.effort`, `::part(effort)`) with the thinking orb beside it. The stepper (`.up`, `.down`, `.value`, `::part(value)`, `::part(depth)`) and the Speed row (`::part(speed)`) are gone. Saved speeds (the key plus `-speed`) are no longer read.
 
@@ -177,6 +178,7 @@ The tests check the engine against a plain minimax with no pruning on 60 random 
 
 ## Version history
 
+- **5.1.0:** the "You play" choice is the same in every game, Both, P1, P2 or Neither, and is there without any setup: `players` is no longer needed (and no longer read). `playAs: false` leaves it out.
 - **5.0.0:** one Effort choice (Low, Medium, High) in place of "Think N moves ahead" and the Speed row. Each effort is a time limit (450, 900 and 4600 milliseconds by default, changeable with `efforts`): MinnieMax looks as many moves ahead as it can in that time, and takes at least that long over a move of its own. `movesAhead`, `timeLimit` and `aiDelay` are gone from the config; `maxMovesAhead` caps the depth for tests. The page gets a turn between passes, and a search the game has moved on from stops early with `null`. See "Upgrading from version 4".
 - **4.3.0:** quicker speeds: Normal is now 1 second a move (the default) and Fast half a second; Slow stays at 3 seconds. A speed saved from an older version that is no longer offered goes back to Normal.
 - **4.2.0:** watch MinnieMax play itself: `aiPlayer` 3 plays both sides, with a Neither choice in the control bar. A Speed row (Slow, Normal, Fast: `MinnieMax.speeds`) sets `aiDelay`, which is now saved and defaults to 2 seconds instead of half a second, so every move MinnieMax makes is easy to follow.

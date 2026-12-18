@@ -41,7 +41,7 @@
       <div>
         <h2 id="try">Try it</h2>
         <p>Play either side. MinnieMax highlights the best move and labels every square with what it leads to if both players play their best from there.</p>
-        <p>Or play against it: choose X or O under the board, and MinnieMax plays the other side. Choose Neither to watch it play both sides. Switch any time, even mid-game.</p>
+        <p>Or play against it: choose P1 (X, who moves first) or P2 (O) under the board, and MinnieMax plays the other side. Choose Neither to watch it play both sides. Switch any time, even mid-game.</p>
         <p>Make a mistake on purpose, then press Undo Move. Pick an effort: how long MinnieMax thinks, and so how fast it moves when it plays. Tic-Tac-Toe is small enough that even Low sees every game to its end. Reload the page and your game is still here.</p>
         <p class="small">The rules of this game are about 20 lines. The board, the control bar, saving and undo come with MinnieMax.</p>
       </div>
@@ -154,8 +154,8 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dd>Checks a saved game when it loads, so an old or broken save can't break the page.</dd>
         <dt><code>onChange({ minnie })</code></dt>
         <dd>Runs at the start and after every change to the game. Draw everything here.</dd>
-        <dt><code>players</code></dt>
-        <dd>The players' names, such as <code>{ 1: "X", 2: "O" }</code>. The control bar then lets someone play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides. Its moves take at least the effort's time, so they're easy to follow.</dd>
+        <dt><code>playAs</code></dt>
+        <dd>The control bar's "You play" choice, Both, P1, P2 or Neither, is there for every game: someone can play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides. Set <code>playAs: false</code> to leave it out. Its moves take at least the effort's time, so they're easy to follow.</dd>
       </dl>
 
       <h3>What you can call</h3>

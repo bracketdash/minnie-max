@@ -1,4 +1,4 @@
-/* MinnieMax 5.0: a look-ahead engine and control bar for two-player games.
+/* MinnieMax 5.1: a look-ahead engine and control bar for two-player games.
    https://github.com/bracketdash/minnie-max (the README has the full guide)
 
    const minnie = new MinnieMax({
@@ -8,13 +8,13 @@
    });
 
    The control bar's Effort choice (Low, Medium or High) sets how long it thinks: it looks
-   1 move ahead, then 2, then 3, as far as it gets in that time. Give it players:
-   { 1: "Black", 2: "White" } and the control bar also lets someone play against it, or
-   watch it play itself: on its turn, MinnieMax plays its best move.
+   1 move ahead, then 2, then 3, as far as it gets in that time. Its "You play" choice (Both,
+   P1, P2 or Neither) lets someone play against it, or watch it play itself: on its turn,
+   MinnieMax plays its best move.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "5.0.0";
+  static version = "5.1.0";
 
   /**
    * How long each effort thinks, in milliseconds. MinnieMax looks as many moves ahead as it can
@@ -40,8 +40,8 @@ class MinnieMax {
   localStorageKey;
   onChange;
   el;
-  /** The two players' names, { 1: "Black", 2: "White" }, for the control bar's "You play" choice; null for none. */
-  players;
+  /** Does the control bar show its "You play" choice (Both, P1, P2, Neither)? True unless the config says playAs: false. */
+  playAs;
   /** Every step of the game so far, oldest first: [{ state, player }]. Read it; change it with the methods. */
   history;
 
@@ -68,7 +68,7 @@ class MinnieMax {
     this.localStorageKey = config.localStorageKey || null;
     this.onChange = config.onChange || null;
     this.el = config.el || null;
-    this.players = config.players ? { 1: String(config.players[1]), 2: String(config.players[2]) } : null;
+    this.playAs = config.playAs !== false;
     this.efforts = checkEfforts({ ...MinnieMax.efforts, ...config.efforts });
     this.maxMovesAhead = checkMaxMovesAhead(config.maxMovesAhead ?? Infinity);
     this.history = this.#load() || [this.#firstStep()];
@@ -474,11 +474,9 @@ class MinnieMax {
   #render() {
     if (!this.#bar) return;
     this.#bar.undo.disabled = this.#undoTo() < 0;
-    this.#bar.playAs.hidden = !this.players;
+    this.#bar.playAs.hidden = !this.playAs;
     for (const button of this.#bar.choices) {
       const ai = Number(button.dataset.ai);
-      // "Black" means you play black, so MinnieMax plays the other one.
-      if ((ai === 1 || ai === 2) && this.players) button.textContent = this.players[ai === 1 ? 2 : 1];
       button.setAttribute("aria-pressed", String(ai === this.#aiPlayer));
     }
     for (const button of this.#bar.efforts) {
@@ -712,8 +710,8 @@ const CONTROL_BAR = `
     <span>You play</span>
     <div class="choices" role="group" aria-label="Who you play">
       <button type="button" data-ai="0" part="choice">Both</button>
-      <button type="button" data-ai="2" part="choice"></button>
-      <button type="button" data-ai="1" part="choice"></button>
+      <button type="button" data-ai="2" part="choice" aria-label="Player 1, who moves first">P1</button>
+      <button type="button" data-ai="1" part="choice" aria-label="Player 2">P2</button>
       <button type="button" data-ai="3" part="choice">Neither</button>
     </div>
   </div>
