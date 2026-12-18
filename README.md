@@ -113,7 +113,7 @@ With `playAs: false` there are no rows in the control bar, but `p1` and `p2` sti
 
 ### Going round in circles
 
-In some games pieces can move back and forth, so the same position can come up again and again (Quixo, Boop). Two players who each think a move is their best can then swap the same two moves forever, and watching MinnieMax play itself (Neither) never ends. So MinnieMax keeps a draw rule like chess's, and steers its own play away from it:
+In some games pieces can move back and forth, so the same position can come up again and again (Quixo, Boop). Two players who each think a move is their best can then swap the same two moves forever, and watching MinnieMax play itself (an effort in both rows) never ends. So MinnieMax keeps a draw rule like chess's, and steers its own play away from it:
 
 - **The third time is a draw.** Once the current position, with the same player to move, has come up three times in the game, `isDrawByRepetition()` is `true`, `getScoredMoves()` gets `[]`, and MinnieMax plays no more moves of its own. Undo or New Game carries on from there.
 - **MinnieMax doesn't make that move itself.** When its best move would bring a position up for the third time, MinnieMax plays one of its other moves instead, picked at random, so a game it's playing carries on rather than ending in a draw. Only when every move would do it does the draw stand. Its suggestions are unchanged: a player who wants the draw can still take it.
