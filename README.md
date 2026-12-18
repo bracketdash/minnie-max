@@ -78,6 +78,7 @@ The rest:
 | `effort` | `"medium"` | How hard suggestions for a player on Manual think, and searches with no control bar: `"low"`, `"medium"` or `"high"`. |
 | `efforts` | `MinnieMax.efforts` | This game's time for each effort, in milliseconds, for any you want to change: `{ high: 8000 }` gives High 8 seconds and keeps the others. The defaults are `{ low: 450, medium: 900, high: 4600 }`. |
 | `maxMovesAhead` | `Infinity` | The most moves (turns, counting both players) a search looks ahead, however much time is left. Handy in tests, with an effort of `Infinity` milliseconds, to look exactly so many moves ahead. |
+| `minMoveTime` | `333` | The least time, in milliseconds, MinnieMax takes over a move of its own, even when its search is done sooner, so people can follow the game. `0` plays each move as soon as it's worked out. |
 | `playAs` | `true` | Whether the control bar shows its P1 and P2 rows, so someone can play against MinnieMax or watch it play itself. P1 is player 1, who moves first. Set it to `false` to leave them out. |
 | `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
 | `onChange({ minnie })` | | Runs once at the start, then after every change to the game, `p1`, `p2` or `effort`, from your code or from the control bar. Draw everything here. |
@@ -97,7 +98,7 @@ The rest:
 
 The control bar has a row for each player, **P1** (player 1, who moves first) and **P2**. Each row offers **Manual**, where a person plays that side, or **Low**, **Mid** or **High** under an "AI" label, where MinnieMax plays it, thinking that hard. So both on Manual is the trainer (MinnieMax only advises), one on an effort plays against you, and both on an effort play each other while you watch, each at its own effort. Every game gets the same two rows, so there's nothing to set up, and they can be changed at any time, even mid-game. Each row has its own thinking orb.
 
-The effort sets its pace too: a move of its own takes at least that player's effort's time (about half a second, 1 second or 4.6 seconds), even when the search is over sooner, so people can follow the game. The choices are saved beside the game, under its key plus `-p1` and `-p2`.
+The effort is the most it thinks over a move of its own, not the least: once its search is done it moves, though never in less than a third of a second (`minMoveTime`), so its moves are easy to follow and its orb has time to light. The choices are saved beside the game, under its key plus `-p1` and `-p2`.
 
 On its turn, MinnieMax works out its best move, looking as far ahead as that player's effort allows, and plays it with `pushState`, so `onChange` runs as for any move. If the game changes first (an undo, a new game, a move of yours, a different choice), it drops that move. With extra turns, it keeps going while it's still its turn.
 
@@ -136,10 +137,10 @@ Only positions reached by moves count: a step that isn't a legal move from the o
 | `effort` | How hard suggestions for a player on Manual think: `"low"`, `"medium"` or `"high"`. Setting it runs `onChange`. |
 | `timeLimit` | The effort's time, in milliseconds (read only). |
 | `getTimeLimit(player)` | How long a search for that player thinks, in milliseconds: their own effort's time when MinnieMax plays them, `timeLimit` when they're on Manual. |
-| `efforts`, `maxMovesAhead` | This game's times for each effort, and its most moves ahead. Change them whenever you like. |
+| `efforts`, `maxMovesAhead`, `minMoveTime` | This game's times for each effort, its most moves ahead, and the least time it takes over a move. Change them whenever you like. |
 | `MinnieMax.efforts` | The default times: `{ low: 450, medium: 900, high: 4600 }`. |
 | `MinnieMax.repeatsForDraw` | How many times one position can come up before the game is a draw: 3. |
-| `MinnieMax.version` | The version, such as `"6.0.0"`. |
+| `MinnieMax.version` | The version, such as `"6.0.1"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
@@ -206,6 +207,7 @@ The tests check the engine against a plain minimax with no pruning on 60 random 
 
 ## Version history
 
+- **6.0.1:** MinnieMax moves once its search is done, after at least a third of a second (the new `minMoveTime`), instead of waiting out its effort's whole time. The effort is now the most it thinks over a move of its own, not the least, and a row's thinking orb stays lit for the whole of MinnieMax's turn (before, it went dark while MinnieMax waited).
 - **6.0.0:** a row for each player in place of "You play" and Effort: P1 and P2 each choose Manual, or Low, Mid or High for MinnieMax to play them, and each has its own thinking orb. `p1`, `p2`, `isAi()` and `getTimeLimit()` are new; `aiPlayer` is read only; `effort` now sets only how hard suggestions think. See "Upgrading from version 5".
 - **5.2.0:** no more going round in circles. The third time the same position comes up in play, the game is a draw (`isDrawByRepetition()`): pages should show the draw and take no more moves. MinnieMax steers clear of it: a line back to a position the game has already been in scores as a draw, and when its own best move would make the third time, it plays another move at random so the game goes on. See "Upgrading from version 5.1".
 - **5.1.0:** the "You play" choice is the same in every game, Both, P1, P2 or Neither, and is there without any setup: `players` is no longer needed (and no longer read). `playAs: false` leaves it out.

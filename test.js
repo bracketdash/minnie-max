@@ -362,12 +362,12 @@ function fakeStorage() {
   check("p1 in the config: it moves first when it's its turn at the start", await until(() => first.getState().state === 4), first.history);
   eq("Undo with nothing of the other player's to go back to does nothing", first.undo(), false);
 
-  // Its search is over in a moment (4 moves ahead at most), but it takes the effort's whole time over the move.
-  const patient = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: 60 }, p2: "medium" });
+  // Its search is over in a moment (4 moves ahead at most), and with minMoveTime 0 it plays as soon as it's done.
+  const patient = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: 60 }, minMoveTime: 0, p2: "medium" });
   patient.pushState(6, 2);
-  await pause(20);
-  eq("it takes at least the effort's time over a move of its own", patient.getState(), { state: 6, player: 2 });
-  patient.replaceState(6, 1);
+  check("minMoveTime 0: a search over in a moment is played at once", await until(() => patient.getState().player === 1), patient.history);
+  patient.pushState(6, 2);
+  patient.replaceState(6, 1); // before its search has started
   await pause(90);
   eq("a move it was working out is dropped when the game changes first", patient.getState(), { state: 6, player: 1 });
   patient.pushState(5, 2);
@@ -420,23 +420,39 @@ function fakeStorage() {
   await rejects("and an old config with aiPlayer says what to use instead", () => engine(nim, { initialState: 3, aiPlayer: 2 }), /Choose who plays each side with p1 and p2/);
   await rejects("isAi checks the player", () => vs.isAi(3), /player must be 1 or 2/);
 
-  // How long it takes over a move: the effort's time.
+  // How long it takes over a move: until the search is done, but never less than minMoveTime, so its moves
+  // are easy to follow. The effort is the most it thinks, not the least it takes (since 6.0.1).
   const quick = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: 3000, low: 100 }, p2: "medium" });
+  eq("minMoveTime is a third of a second unless the config says otherwise", quick.minMoveTime, 333);
+  const asked = Date.now();
   quick.pushState(6, 2);
-  await pause(30);
-  eq("at Medium (3 seconds here) it's still thinking", quick.getState(), { state: 6, player: 2 });
-  quick.p2 = "low";
-  check("setting a lower effort: its move comes sooner", await until(() => quick.getState().state === 4), quick.history);
+  await pause(150);
+  eq("a search done early: it still takes a third of a second over the move", quick.getState(), { state: 6, player: 2 });
+  check("then it moves, long before Medium's 3 seconds are up", await until(() => quick.getState().player === 1), quick.history);
+  const moveTook = Date.now() - asked;
+  check("so the move took about a third of a second", moveTook >= 320 && moveTook < 2000, moveTook);
+  await rejects("minMoveTime must be a number of milliseconds, 0 or more", () => engine(nim, { minMoveTime: -1 }), /minMoveTime must be a number of milliseconds/);
   eq("the P1 and P2 rows are there unless the config says playAs: false", [engine(nim).playAs, engine(nim, { playAs: false }).playAs], [true, false]);
 
-  // Each player has an effort of their own: how long it thinks, and takes over a move, follows whose turn it is.
-  const uneven = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { low: 20, high: 300 }, effort: "medium", p1: "low", p2: "high" });
+  // Each player has an effort of their own: how long it may think follows whose turn it is. A game with
+  // no end, where each position takes a millisecond, uses all of it, so the efforts show.
+  const endless = {
+    getMoves: () => {
+      const wait = Date.now() + 1;
+      while (Date.now() < wait); // 1 ms a position
+      return [1, 2];
+    },
+    getNextState: ({ state, player, move }) => ({ state: state + move, player: other(player) }),
+    getStateScore: () => 0,
+    isGameOver: () => false,
+  };
+  const uneven = engine(endless, { initialState: 0, efforts: { low: 20, high: 300 }, effort: "medium", p1: "low", p2: "high" });
   eq("getTimeLimit is each player's own effort's time", [uneven.getTimeLimit(1), uneven.getTimeLimit(2), uneven.timeLimit], [20, 300, 900]);
   check("P1 at Low moves quickly", await until(() => uneven.history.length === 2), uneven.history);
   await pause(60);
-  eq("while P2 at High is still thinking over its reply", [uneven.history.length, uneven.getState().player], [2, 2]);
+  eq("while P2 at High is still thinking over its reply: a search with more to see takes its effort's time", [uneven.history.length, uneven.getState().player], [2, 2]);
   uneven.effort = "low";
-  check("changing the effort for suggestions doesn't stop it moving", await until(() => uneven.history.length === 3), uneven.history);
+  check("changing the effort for suggestions doesn't stop it moving", await until(() => uneven.history.length >= 3), uneven.history);
   uneven.p2 = "manual";
   eq("for a player on Manual, a search thinks for the effort's time (a suggestion)", uneven.getTimeLimit(2), 20);
   uneven.p1 = "manual";

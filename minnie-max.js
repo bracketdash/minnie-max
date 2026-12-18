@@ -15,7 +15,7 @@
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "6.0.0";
+  static version = "6.0.1";
 
   /** How many times the same position (and player to move) can come up before the game is a draw. */
   static repeatsForDraw = 3;
@@ -40,6 +40,8 @@ class MinnieMax {
   efforts;
   /** The most moves ahead a search looks, however much time is left: Infinity (the default) for no limit. */
   maxMovesAhead;
+  /** The least time, in milliseconds, MinnieMax takes over a move of its own (a third of a second unless the config says otherwise). */
+  minMoveTime;
   initialState;
   localStorageKey;
   onChange;
@@ -53,6 +55,7 @@ class MinnieMax {
   #sides = { 1: "manual", 2: "manual" }; // each player: "manual", or the effort MinnieMax plays them at
   #changes = 0; // counts changes to the game and to the choices, so a stale request can be skipped
   #searches = { 1: 0, 2: 0 }; // how many requests for each player are waiting or running, for their orbs
+  #turn = null; // MinnieMax's own move in progress, { player, timer }: it keeps that row's orb lit
   #bar = null; // the control bar's parts, once mounted
   #moveSteps = new WeakMap(); // step → { prev, byMove }: whether a move led to it from prev
 
@@ -76,6 +79,7 @@ class MinnieMax {
     this.playAs = config.playAs !== false;
     this.efforts = checkEfforts({ ...MinnieMax.efforts, ...config.efforts });
     this.maxMovesAhead = checkMaxMovesAhead(config.maxMovesAhead ?? Infinity);
+    this.minMoveTime = checkMinMoveTime(config.minMoveTime ?? 333);
     if ("aiPlayer" in config) throw new TypeError(AI_PLAYER_GONE);
     this.history = this.#load() || [this.#firstStep()];
     this.#effort = checkEffort(config.effort ?? "medium");
@@ -244,25 +248,45 @@ class MinnieMax {
 
   /* ---------- thinking ---------- */
 
-  /** On MinnieMax's turn, work out its best move and play it, unless the game changes first. */
+  /**
+   * On MinnieMax's turn, work out its best move and play it, unless the game changes first. The
+   * effort is the most it thinks; it moves once the search is done, but never sooner than
+   * minMoveTime, so its moves are easy to follow. The mover's orb stays lit for the whole turn.
+   * Every change calls this, so it first drops a turn still in progress.
+   */
   #autoplay() {
+    this.#dropTurn();
     if (!this.isAiTurn()) return;
     const asked = this.#changes;
     const started = now();
-    const mover = this.getState().player;
+    const turn = { player: this.getState().player, timer: null };
+    this.#turn = turn;
+    this.#thinking(turn.player, +1);
     this.getScoredMoves().then(
       (scored) => {
-        if (!scored || scored.length === 0 || asked !== this.#changes) return;
-        // It takes at least its own effort's time over the move, so people can follow the game.
-        const time = this.getTimeLimit(mover);
-        setTimeout(() => {
+        if (this.#turn !== turn) return; // a change dropped this turn (and started another)
+        if (!scored || scored.length === 0 || asked !== this.#changes) return this.#dropTurn();
+        turn.timer = setTimeout(() => {
+          this.#dropTurn();
           if (asked !== this.#changes || !this.isAiTurn()) return;
           const { state, player } = this.getState();
           this.#playMove(state, player, scored);
-        }, Math.max(0, (Number.isFinite(time) ? time : 0) - (now() - started)));
+        }, Math.max(0, this.minMoveTime - (now() - started)));
       },
-      (error) => setTimeout(() => { throw error; }), // a rules function threw: let the page see it
+      (error) => {
+        if (this.#turn === turn) this.#dropTurn();
+        setTimeout(() => { throw error; }); // a rules function threw: let the page see it
+      },
     );
+  }
+
+  /** Ends MinnieMax's turn in progress, if any: its orb goes out and its move won't be played. */
+  #dropTurn() {
+    const turn = this.#turn;
+    if (!turn) return;
+    this.#turn = null;
+    clearTimeout(turn.timer);
+    this.#thinking(turn.player, -1);
   }
 
   /**
@@ -684,6 +708,11 @@ function checkEfforts(efforts) {
 function checkMaxMovesAhead(n) {
   if (!(n === Infinity || (Number.isInteger(n) && n >= 1))) throw new RangeError(`MinnieMax: maxMovesAhead must be a whole number, 1 or more (or Infinity), not ${JSON.stringify(n)}.`);
   return n;
+}
+
+function checkMinMoveTime(ms) {
+  if (!(typeof ms === "number" && Number.isFinite(ms) && ms >= 0)) throw new RangeError(`MinnieMax: minMoveTime must be a number of milliseconds, 0 or more, not ${JSON.stringify(ms)}.`);
+  return ms;
 }
 
 function checkPlayer(player) {
