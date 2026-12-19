@@ -43,7 +43,7 @@ When a player moves, work out the next step and push it: `minnie.pushState(next.
 
 MinnieMax plays minimax: it assumes both players pick their best move at every step, so a move is worth what's left after the opponent's best reply. Your `getStateScore` scores the positions where it stops looking (the game is over, or it has looked as far ahead as it's going to). It scores each one as the player's score minus their opponent's.
 
-How far ahead it looks comes from the **effort**: Low, Mid or High (`"low"`, `"medium"` or `"high"` in code), a time limit of 450, 900 or 4600 milliseconds. MinnieMax looks 1 move ahead, then 2, then 3, and so on, and keeps the deepest answer it finished in time. It stops sooner if every line has reached the end of the game, since looking further would change nothing. Between passes it lets the page handle taps and draw, so the page stays responsive while it thinks. So the same effort looks further ahead late in a game, and on a faster device. A player MinnieMax plays has their own effort, chosen in their row of the control bar; suggestions for players on Manual think at Mid unless the config says otherwise.
+How far ahead it looks comes from the **effort**: Low, Mid or High (`"low"`, `"medium"` or `"high"` in code), a time limit of 450, 900 or 4600 milliseconds. MinnieMax looks 1 move ahead, then 2, then 3, and so on, and keeps the deepest answer it finished in time. It stops sooner if every line has reached the end of the game, since looking further would change nothing. It works in slices of about 10 milliseconds (`MinnieMax.sliceTime`), and between slices it lets the page handle taps, timers and drawing, so the page never freezes while it thinks, even partway through a pass. So the same effort looks further ahead late in a game, and on a faster device. A player MinnieMax plays has their own effort, chosen in their row of the control bar; suggestions for players on Manual think at Mid unless the config says otherwise.
 
 Every move gets a full search, so every score is exact for the depth, not just the best one. An app can label each move as a win, a loss, a draw, or how good. Alpha-beta pruning skips lines that can't change a score.
 
@@ -92,7 +92,7 @@ The rest:
 
 - With no arguments, it scores the current step.
 - A finished game has no moves to suggest, so it gets `[]`.
-- Between passes (1 move ahead, 2, 3...) the page gets a turn, so taps and drawing aren't held up for the whole effort's time. If the game, `p1`, `p2` or `effort` changes before the search finishes, the search stops and it gets `null`. Ignore that answer; `onChange` asks again for the new position.
+- Every 10 milliseconds or so (`MinnieMax.sliceTime`) the page gets a turn, so taps, timers and drawing are never held up while it thinks. If the game, `p1`, `p2` or `effort` changes before the search finishes, the search stops at its next turn and it gets `null`. Ignore that answer; `onChange` asks again for the new position.
 - If one of your functions throws, the Promise rejects with that error.
 - The thinking orb in that player's row of the control bar glows until it's done, so it's easy to see whether it's thinking for P1 or P2.
 
@@ -144,7 +144,9 @@ Only positions reached by moves count: a step that isn't a legal move from the o
 | `efforts`, `maxMovesAhead`, `minMoveTime` | This game's times for each effort, its most moves ahead, and the least time it takes over a move. Change them whenever you like. |
 | `MinnieMax.efforts` | The default times: `{ low: 450, medium: 900, high: 4600 }`. |
 | `MinnieMax.repeatsForDraw` | How many times one position can come up before the game is a draw: 3. |
-| `MinnieMax.version` | The version, such as `"6.1.0"`. |
+| `MinnieMax.sliceTime` | How long, in milliseconds, a search works before it gives the page a turn: 10. Shorter is smoother; longer thinks a little faster. |
+| `MinnieMax.memoSize` | How many positions a search remembers with `getStateKey` before it starts forgetting the oldest (it keeps up to twice this many): 131072. This keeps memory use, and the browser's clean-ups, small. |
+| `MinnieMax.version` | The version, such as `"6.2.0"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
@@ -207,10 +209,11 @@ Most version 3 games run unchanged. To make the most of version 4:
 node test.js
 ```
 
-The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine and the engine with `getStateKey`. They also solve Nim, and check the efforts (the time limit, Low against High, `maxMovesAhead`), the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, each side's own effort and how long it takes over a move, saving the choices (and carrying over version 5's), and moves dropped when the game changes first.
+The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine and the engine with `getStateKey`. They also solve Nim, and check the efforts (the time limit, Low against High, `maxMovesAhead`), that the page gets a turn every few milliseconds even during a long first pass (and that stopping for it, or forgetting positions, never changes an answer), the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, each side's own effort and how long it takes over a move, saving the choices (and carrying over version 5's), and moves dropped when the game changes first.
 
 ## Version history
 
+- **6.2.0:** MinnieMax never freezes the page while it thinks. A search used to run a whole pass (1 move ahead, 2, 3...) without a break, which on High held taps, menus and drawing for 2 to 4 seconds at a time; now it gives the page a turn about every 10 milliseconds, even partway through a pass, at a cost of a few percent in speed. A change to the game stops a search at once rather than at the end of a pass. It also remembers at most a few hundred thousand positions, which keeps memory use and the browser's clean-up pauses small. `MinnieMax.sliceTime` and `MinnieMax.memoSize` are new. Nothing changes for pages.
 - **6.1.0:** a *Highlight best move* checkbox in the control bar, on its own line under the P1 and P2 rows. It's for whoever is on Manual, now also while MinnieMax plays the other side, and is grayed out while MinnieMax plays both. `highlight` (in the config and on the instance) and `shouldShowBestMove()` are new; a page that showed advice only when `aiPlayer` was 0 can ask `shouldShowBestMove()` instead. The choice is saved under the game's key plus `-highlight`.
 - **6.0.1:** MinnieMax moves once its search is done, after at least a third of a second (the new `minMoveTime`), instead of waiting out its effort's whole time. The effort is now the most it thinks over a move of its own, not the least, and a row's thinking orb stays lit for the whole of MinnieMax's turn (before, it went dark while MinnieMax waited).
 - **6.0.0:** a row for each player in place of "You play" and Effort: P1 and P2 each choose Manual, or Low, Mid or High for MinnieMax to play them, and each has its own thinking orb. `p1`, `p2`, `isAi()` and `getTimeLimit()` are new; `aiPlayer` is read only; `effort` now sets only how hard suggestions think. See "Upgrading from version 5".

@@ -220,6 +220,73 @@ function fakeStorage() {
   const midway = busy.getScoredMoves();
   setTimeout(() => busy.pushState(29, 2), 60);
   eq("a change while it thinks makes the answer stale: null", await midway, null);
+
+  /* ---------- the page keeps its turns while it thinks ---------- */
+  // A pass stops every sliceTime ms and carries on after the page has had a turn. The answers
+  // must be exactly the same as searching in one go: stop every few positions, and remember
+  // only a handful, on the 60 random games.
+  const sliceTime = MinnieMax.sliceTime;
+  const memoSize = MinnieMax.memoSize;
+  MinnieMax.sliceTime = 0;
+  MinnieMax.memoSize = 4;
+  const choppy = { minimax: [], memo: [] };
+  for (let seed = 1; seed <= 60; seed++) {
+    const game = randomGame(seed);
+    const { getStateKey, ...noKey } = game;
+    for (const depth of [1, 3, 5]) {
+      const want = bruteScores(game, "", 1, depth);
+      const byMove = (moves) => game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
+      if (JSON.stringify(byMove(await scored(noKey, "", 1, depth))) !== JSON.stringify(want)) choppy.minimax.push(seed + "@" + depth);
+      if (JSON.stringify(byMove(await scored(game, "", 1, depth))) !== JSON.stringify(want)) choppy.memo.push(seed + "@" + depth);
+    }
+  }
+  MinnieMax.sliceTime = sliceTime;
+  MinnieMax.memoSize = memoSize;
+  eq("stopping for the page every few positions gives the same answers", choppy.minimax, []);
+  eq("and with getStateKey, remembering only a few positions", choppy.memo, []);
+  eq("sliceTime and memoSize", [MinnieMax.sliceTime, MinnieMax.memoSize], [10, 131072]);
+
+  // A wide game where each move takes a millisecond to play: even the first pass (1 move
+  // ahead, 300 moves) takes a third of a second. The page must still get a turn every few ms.
+  let played = 0;
+  const wide = {
+    getMoves: ({ state }) => (state < 3 ? Array.from({ length: 300 }, (_, i) => i) : []),
+    getNextState: ({ state, player }) => {
+      played++;
+      const until = Date.now() + 1;
+      while (Date.now() < until);
+      return { state: state + 1, player: other(player) };
+    },
+    getStateScore: () => 0,
+  };
+  const watchGaps = () => {
+    let last = Date.now();
+    let longest = 0;
+    const timer = setInterval(() => {
+      longest = Math.max(longest, Date.now() - last);
+      last = Date.now();
+    }, 1);
+    return () => {
+      clearInterval(timer);
+      return Math.max(longest, Date.now() - last);
+    };
+  };
+  const stopWatching = watchGaps();
+  const firstPass = await engine(wide, { initialState: 0, efforts: { medium: 400 } }).getScoredMoves(0, 1);
+  const gap = stopWatching();
+  check("the first pass gets its answer, however long it takes", firstPass.length === 300 && firstPass[0].depth >= 1, firstPass.length);
+  check("and the page gets a turn every few ms all the while, not only between passes", gap < 50, gap);
+
+  // A change in the middle of the first pass: the answer is null, at the next turn, and the work stops.
+  const changing = engine(wide, { initialState: 0, efforts: { medium: 4000 } });
+  const dropped = changing.getScoredMoves();
+  const changeDue = Date.now() + 50; // the tap comes 50 ms in, and must not wait for the pass to end
+  setTimeout(() => changing.pushState(1, 2), 50);
+  eq("a change during the first pass makes the answer stale: null", await dropped, null);
+  check("as soon as the change is made", Date.now() - changeDue < 40, Date.now() - changeDue);
+  const playedThen = played;
+  await new Promise((done) => setTimeout(done, 60));
+  eq("and it looks at no more positions", played, playedThen);
   eq("Medium unless told otherwise; timeLimit is the effort's time", [engine(nim).effort, engine(nim).timeLimit, low.timeLimit], ["medium", 900, 400]);
 
   /* ---------- the edges ---------- */

@@ -9,13 +9,14 @@
 
    The control bar has a row for each player, P1 and P2: Manual (a person plays that side, and
    MinnieMax suggests moves when both are Manual), or Low, Mid or High (MinnieMax plays it,
-   thinking that long: it looks 1 move ahead, then 2, then 3, as far as it gets in the time).
+   thinking that long: it looks 1 move ahead, then 2, then 3, as far as it gets in the time,
+   giving the page a turn every few milliseconds so taps and drawing never wait).
    Each row has its own thinking orb. A position that comes up a third time ends the game in a
    draw, so it can't play itself in circles forever.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "6.1.0";
+  static version = "6.2.0";
 
   /** How many times the same position (and player to move) can come up before the game is a draw. */
   static repeatsForDraw = 3;
@@ -26,6 +27,20 @@ class MinnieMax {
    * the game. A game can change them with config.efforts.
    */
   static efforts = { low: 450, medium: 900, high: 4600 };
+
+  /**
+   * How long, in milliseconds, a search works before it gives the page a turn (to handle taps
+   * and draw a frame) and carries on. Shorter keeps the page smoother; longer thinks a little
+   * faster.
+   */
+  static sliceTime = 10;
+
+  /**
+   * How many positions a search remembers (with getStateKey) before it starts forgetting the
+   * oldest. It keeps up to twice this many. Fewer uses less memory and keeps the browser's
+   * clean-ups short; more saves looking at the same positions again.
+   */
+  static memoSize = 1 << 17;
 
   // The rules (yours), as given in the config.
   getMoves;
@@ -253,8 +268,8 @@ class MinnieMax {
    * Every legal move for the player to move, each with its score, best first:
    * a Promise of [{ move, score, depth }]. With no arguments it scores the current step.
    * `depth` is how many moves ahead it looked: as far as it got in the time (getTimeLimit(player)). A finished
-   * game has no moves, so it resolves to []. Between passes (1 move ahead, 2, 3...) the page gets a
-   * turn, so it stays responsive. If the game (or a choice) changes before the search finishes, the search is skipped and it resolves to null: ask again then.
+   * game has no moves, so it resolves to []. Every sliceTime milliseconds the page gets a turn, so
+   * it never freezes. If the game (or a choice) changes before the search finishes, the search stops and it resolves to null: ask again then.
    */
   getScoredMoves(state, player) {
     if (arguments.length === 0) ({ state, player } = this.getState());
@@ -358,26 +373,32 @@ class MinnieMax {
     const goal = this.maxMovesAhead;
     const deadline = now() + this.getTimeLimit(player);
     // Look 1 move ahead, then 2, and so on, keeping the deepest answer that finished in time.
+    // A pass works for a slice of time (sliceTime), then lets the page handle taps and draw
+    // before it carries on where it stopped; a change meanwhile makes this answer stale.
     const search = this.#minimaxSearch(state, player, seen);
+    const slice = { end: now() + MinnieMax.sliceTime };
     let scores = null;
     let repeats = null;
     let depth = 1;
     for (; depth <= goal; depth++) {
       try {
         // The first pass always finishes, so there's always an answer.
-        const pass = search(moves, depth, scores ? deadline : Infinity);
-        scores = pass.scores;
-        repeats = pass.repeats;
-        if (!pass.cut) break; // every line ended before this depth: looking further changes nothing
+        const steps = search(moves, depth, scores ? deadline : Infinity, slice);
+        let step;
+        while (!(step = steps.next()).done) {
+          await pause();
+          if (asked !== this.#changes) return null;
+          slice.end = now() + MinnieMax.sliceTime;
+        }
+        scores = step.value.scores;
+        repeats = step.value.repeats;
+        if (!step.value.cut) break; // every line ended before this depth: looking further changes nothing
       } catch (error) {
         if (error !== OUT_OF_TIME) throw error;
         depth--;
         break;
       }
       if (depth >= goal || now() >= deadline) break;
-      // Let the page handle taps and draw between passes; a change meanwhile makes this answer stale.
-      await pause();
-      if (asked !== this.#changes) return null;
     }
     depth = Math.min(depth, goal);
     return moves
@@ -404,16 +425,23 @@ class MinnieMax {
      for the depth, not just the best one. With getStateKey, a position reached again is
      looked up rather than searched, and the move that was best there on the shallower pass
      is tried first, which lets the pruning skip far more. A position in `seen` (one the game has
-     already been in) scores 0, a draw, since playing on from there could go round in circles. */
+     already been in) scores 0, a draw, since playing on from there could go round in circles.
+
+     The search keeps its own stack of positions rather than calling itself, so a pass can stop
+     anywhere and carry on later: each pass is a generator that yields when its slice of time
+     is up (slice.end), and the caller gives the page a turn before asking it to go on. */
   #minimaxSearch(rootState, player, seen) {
     const score = this.#scorer(player);
-    const memo = this.getStateKey ? new Map() : null; // "key|movesRemaining" → { value, bound }
-    const bestFirst = this.getStateKey ? new Map() : null; // "key" → index of the best move found there
+    const memo = this.getStateKey ? new Memo() : null; // "key|movesRemaining" → { value, bound }
+    const bestFirst = this.getStateKey ? new Memo() : null; // "key" → index of the best move found there
     const minnie = this;
-    let deadline = Infinity;
+    const stack = []; // the positions a line is going through, each a Frame; reused from pass to pass
+    let top = 0; // how many of them are in use
     let cut = false;
 
-    const value = (state, toMove, movesRemaining, alpha, beta, lastPlayer) => {
+    // Look at a position: its value, when that's known without looking at its moves, or OPEN
+    // when it has been put on the stack for its moves to be looked at.
+    const open = (state, toMove, movesRemaining, alpha, beta, lastPlayer) => {
       if (movesRemaining < 1) {
         // Whether the game went on past here: if no line did, looking deeper changes nothing.
         if (!cut && !this.isGameOver({ minnie, state })) cut = true;
@@ -422,7 +450,6 @@ class MinnieMax {
       if (this.isGameOver({ minnie, state })) return score(state, movesRemaining, lastPlayer);
       const moves = this.getMoves({ minnie, state, player: toMove });
       if (moves.length === 0) return score(state, movesRemaining, lastPlayer);
-      if (deadline !== Infinity && now() > deadline) throw OUT_OF_TIME;
 
       let key, memoKey;
       if (memo) key = this.getStateKey({ minnie, state, player: toMove });
@@ -442,49 +469,89 @@ class MinnieMax {
         }
       }
 
-      const alpha0 = alpha;
-      const beta0 = beta;
-      const maximizing = toMove === player;
       let first = bestFirst ? bestFirst.get(key) ?? 0 : 0;
       if (first >= moves.length) first = 0;
-      const cutAbove = cut;
+      const frame = stack[top] || (stack[top] = new Frame());
+      top++;
+      frame.state = state;
+      frame.toMove = toMove;
+      frame.movesRemaining = movesRemaining;
+      frame.alpha = frame.alpha0 = alpha;
+      frame.beta = frame.beta0 = beta;
+      frame.moves = moves;
+      frame.i = 0;
+      frame.index = first;
+      frame.first = first;
+      frame.maximizing = toMove === player;
+      frame.best = frame.maximizing ? -Infinity : Infinity;
+      frame.bestIndex = first;
+      frame.key = key;
+      frame.memoKey = memoKey;
+      frame.cutAbove = cut;
       cut = false;
-      let best = maximizing ? -Infinity : Infinity;
-      let bestIndex = first;
-      for (let i = 0; i < moves.length; i++) {
-        // The move that was best here before goes first; the rest follow in order.
-        const index = i === 0 ? first : i <= first ? i - 1 : i;
-        const next = this.getNextState({ minnie, state, player: toMove, move: moves[index] });
-        const v = value(next.state, next.player, movesRemaining - 1, alpha, beta, toMove);
-        if (maximizing ? v > best : v < best) {
-          best = v;
-          bestIndex = index;
-        }
-        if (maximizing) alpha = Math.max(alpha, best);
-        else beta = Math.min(beta, best);
-        if (alpha >= beta) break;
-      }
+      return OPEN;
+    };
 
+    // Every move of the position on top of the stack has been looked at (or the rest were pruned):
+    // take it off, remember what was found, and give back its value.
+    const close = () => {
+      const frame = stack[--top];
       if (memo) {
         // bound 0: exact; 1: at least this much (cut off high); -1: at most this much (cut off low).
         // cut: some line below here stopped at the depth rather than at the end of the game.
-        memo.set(memoKey, { value: best, bound: best <= alpha0 ? -1 : best >= beta0 ? 1 : 0, cut });
-        if (bestFirst) bestFirst.set(key, bestIndex);
+        const best = frame.best;
+        memo.set(frame.memoKey, { value: best, bound: best <= frame.alpha0 ? -1 : best >= frame.beta0 ? 1 : 0, cut });
+        if (bestFirst) bestFirst.set(frame.key, frame.bestIndex);
       }
-      cut = cut || cutAbove;
+      cut = cut || frame.cutAbove;
+      const best = frame.best;
+      frame.state = frame.moves = null; // let go of positions this pass is done with
       return best;
     };
 
-    return (moves, depth, passDeadline) => {
-      deadline = passDeadline;
+    // One pass, `depth` moves ahead: a generator that yields when the slice is up and returns
+    // { scores, repeats, cut }. It throws OUT_OF_TIME once the deadline has passed.
+    return function* pass(moves, depth, deadline, slice) {
+      top = 0;
       cut = false;
+      let ticks = 0;
       const repeats = [];
-      const scores = moves.map((move) => {
-        const next = this.getNextState({ minnie, state: rootState, player, move });
-        const repeat = seen && seen.has(this.#stepKey(next.state, next.player)) ? 1 : 0;
+      const scores = [];
+      for (const move of moves) {
+        if (now() >= slice.end) yield; // (no deadline here: a pass that gets this far always finishes the move)
+        const next = minnie.getNextState({ minnie, state: rootState, player, move });
+        const repeat = seen && seen.has(minnie.#stepKey(next.state, next.player)) ? 1 : 0;
         repeats.push(repeat);
-        return repeat ? 0 : value(next.state, next.player, depth - 1, -Infinity, Infinity, player);
-      });
+        let value = repeat ? 0 : open(next.state, next.player, depth - 1, -Infinity, Infinity, player);
+        // Work through the stack until this move's value is known.
+        while (value === OPEN || top > 0) {
+          if ((++ticks & 7) === 0) {
+            const time = now();
+            if (time > deadline) throw OUT_OF_TIME;
+            if (time >= slice.end) yield;
+          }
+          const frame = stack[top - 1];
+          if (value !== OPEN) {
+            // A move's value came back to the position on top.
+            if (frame.maximizing ? value > frame.best : value < frame.best) {
+              frame.best = value;
+              frame.bestIndex = frame.index;
+            }
+            if (frame.maximizing) frame.alpha = Math.max(frame.alpha, frame.best);
+            else frame.beta = Math.min(frame.beta, frame.best);
+            if (frame.alpha >= frame.beta || ++frame.i >= frame.moves.length) {
+              value = close();
+              continue;
+            }
+          }
+          // The next move here. The move that was best here before goes first; the rest follow in order.
+          const i = frame.i;
+          const index = (frame.index = i === 0 ? frame.first : i <= frame.first ? i - 1 : i);
+          const after = minnie.getNextState({ minnie, state: frame.state, player: frame.toMove, move: frame.moves[index] });
+          value = open(after.state, after.player, frame.movesRemaining - 1, frame.alpha, frame.beta, frame.toMove);
+        }
+        scores.push(value);
+      }
       return { scores, repeats, cut };
     };
   }
@@ -718,6 +785,54 @@ class MinnieMax {
 
 const OUT_OF_TIME = Symbol("out of time");
 
+/** What MinnieMax's search gives back for a position it has put on its stack to look at its moves. */
+const OPEN = Symbol("open");
+
+/**
+ * A Map that forgets: once it holds MinnieMax.memoSize entries it starts a fresh one, and keeps
+ * only the last one before that too. A single Map with millions of entries would take most of a tenth of
+ * a second to grow (it copies everything at once), freezing the page; it would also use a lot of memory
+ * on a phone. A position the search forgot it just looks at again.
+ */
+class Memo {
+  #now = new Map();
+  #before = new Map();
+
+  get(key) {
+    const value = this.#now.get(key);
+    return value !== undefined ? value : this.#before.get(key);
+  }
+
+  set(key, value) {
+    if (this.#now.size >= MinnieMax.memoSize) {
+      this.#before = this.#now;
+      this.#now = new Map();
+    }
+    this.#now.set(key, value);
+  }
+}
+
+/** A position on the search's stack, and how far through its moves the search is. */
+class Frame {
+  state = null;
+  toMove = 1;
+  movesRemaining = 0;
+  alpha = 0;
+  beta = 0;
+  alpha0 = 0;
+  beta0 = 0;
+  moves = null;
+  i = 0;
+  index = 0;
+  first = 0;
+  maximizing = true;
+  best = 0;
+  bestIndex = 0;
+  key = undefined;
+  memoKey = undefined;
+  cutAbove = false;
+}
+
 const now = () => (typeof performance === "object" ? performance.now() : Date.now());
 
 const EFFORTS = ["low", "medium", "high"];
@@ -774,8 +889,25 @@ function isQuotaError(error) {
   return !!error && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED" || error.code === 22);
 }
 
-/** A moment for the page (or Node) to do other work: taps, drawing, timers. */
-const pause = () => new Promise((done) => setTimeout(done, 0));
+/**
+ * A moment for the page (or Node) to do other work: taps, drawing, timers. In a browser, a message
+ * to itself: it waits its turn behind the page's own work. Not setTimeout, which browsers stretch to
+ * at least 4 ms when it's called over and over, and not scheduler.yield, which carries on ahead of
+ * the page's timers and in Chrome can keep them waiting for a whole search. setImmediate in Node.
+ */
+const pause = (() => {
+  if (typeof setImmediate === "function") return () => new Promise((done) => setImmediate(done));
+  if (typeof MessageChannel === "function") {
+    const channel = new MessageChannel();
+    const waiting = [];
+    channel.port1.onmessage = () => waiting.shift()();
+    return () => new Promise((done) => {
+      waiting.push(done);
+      channel.port2.postMessage(null);
+    });
+  }
+  return () => new Promise((done) => setTimeout(done, 0));
+})();
 
 /** Runs fn once the page has had a chance to paint (so the thinking orb shows before a long search). */
 function afterPaint(fn) {
