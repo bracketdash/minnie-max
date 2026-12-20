@@ -1,0 +1,107 @@
+{
+  "name": "minnie-max",
+  "version": "6.2.1",
+  "description": "A look-ahead engine for two-player games: describe the rules, and it suggests the best move, plays either side, and keeps the game saved. With an optional control bar element. No build step, no dependencies.",
+  "keywords": [
+    "minimax",
+    "alpha-beta",
+    "game-ai",
+    "board-games",
+    "games",
+    "two-player",
+    "web-components",
+    "custom-elements",
+    "playset-plugin",
+    "no-build"
+  ],
+  "homepage": "https://bracketdash.github.io/minnie-max/",
+  "bugs": "https://github.com/bracketdash/minnie-max/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bracketdash/minnie-max.git"
+  },
+  "license": "MIT",
+  "author": "Michael Hatch",
+  "main": "minnie-max.js",
+  "module": "minnie-max.mjs",
+  "types": "minnie-max.d.ts",
+  "unpkg": "minnie-max.js",
+  "jsdelivr": "minnie-max.js",
+  "customElements": "custom-elements.json",
+  "exports": {
+    ".": {
+      "types": "./minnie-max.d.ts",
+      "import": "./minnie-max.mjs",
+      "require": "./minnie-max.js"
+    },
+    "./controls": {
+      "types": "./minnie-max-controls.d.ts",
+      "import": "./minnie-max-controls.mjs",
+      "require": "./minnie-max-controls.js"
+    },
+    "./minnie-max.js": "./minnie-max.js",
+    "./minnie-max-controls.js": "./minnie-max-controls.js",
+    "./custom-elements.json": "./custom-elements.json",
+    "./package.json": "./package.json",
+    "./types/jsx": {
+      "types": "./types/jsx.d.ts"
+    },
+    "./types/vue": {
+      "types": "./types/vue.d.ts"
+    },
+    "./types/svelte": {
+      "types": "./types/svelte.d.ts"
+    }
+  },
+  "files": [
+    "minnie-max.js",
+    "minnie-max.mjs",
+    "minnie-max.d.ts",
+    "minnie-max-controls.js",
+    "minnie-max-controls.mjs",
+    "minnie-max-controls.d.ts",
+    "types",
+    "custom-elements.json",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": [
+    "minnie-max.js",
+    "minnie-max.mjs",
+    "minnie-max-controls.js",
+    "minnie-max-controls.mjs"
+  ],
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tests/run.mjs",
+    "test:node": "node tests/engine.test.js && node --test tests/*.test.mjs",
+    "analyze": "cem analyze && node tools/types.mjs && prettier --write --log-level warn custom-elements.json types",
+    "check:manifest": "npm run analyze && git diff --exit-code -- custom-elements.json types",
+    "check:types": "tsc -p tests/types",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "site": "node tools/site.mjs",
+    "release": "release-it"
+  },
+  "peerDependencies": {
+    "playset": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "playset": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@custom-elements-manifest/analyzer": "^0.11.0",
+    "@release-it/keep-a-changelog": "^8.0.0",
+    "axe-core": "^4.14.1",
+    "custom-element-jsx-integration": "^1.6.0",
+    "custom-element-svelte-integration": "^1.2.0",
+    "custom-element-vuejs-integration": "^1.4.0",
+    "playset": "github:bracketdash/playset#v1.0.1",
+    "prettier": "^3.10.3",
+    "release-it": "^21.0.3",
+    "svelte": "^5.62.0",
+    "typescript": "^7.1.2",
+    "vue": "^3.5.48"
+  }
+}

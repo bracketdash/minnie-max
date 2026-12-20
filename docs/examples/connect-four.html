@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en" data-ps-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#28343f" />
+    <title>Four in a Row: MinnieMax with Playset</title>
+    <meta
+      name="description"
+      content="Four in a Row built with Playset and MinnieMax together: Playset draws the page, MinnieMax plays, and its control bar takes Playset's colors."
+    />
+    <script>
+      try {
+        document.documentElement.dataset.psTheme = localStorage.getItem("ps-theme") || "auto";
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/bracketdash/playset@1/playset.css" />
+    <style>
+      /* The board is the game's own; everything around it is Playset's. */
+      .board {
+        display: grid;
+        gap: 4px;
+        grid-template-columns: repeat(7, 1fr);
+        margin: 0 auto;
+        max-width: 322px;
+        width: 100%;
+      }
+      .column {
+        border-radius: var(--ps-radius);
+        display: grid;
+        gap: 4px;
+        padding: 2px;
+      }
+      .column:not(:disabled):hover,
+      .column.is-best {
+        background: var(--ps-accent-soft);
+      }
+      .slot {
+        align-items: center;
+        aspect-ratio: 1;
+        background: var(--ps-surface);
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1px var(--ps-line-strong);
+        display: flex;
+        justify-content: center;
+      }
+      .slot .ps-dot {
+        --ps-dot-size: 84%;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="ps-app">
+      <header class="ps-header">
+        <a class="ps-home" href="index.html" aria-label="MinnieMax examples"></a>
+        <h1>Four in a Row</h1>
+        <div class="ps-header__tools">
+          <ps-help>
+            <h2>How to play Four in a Row</h2>
+            <p>Take turns dropping a piece into a column. It falls to the lowest empty space. Red goes first.</p>
+            <h3>The goal</h3>
+            <p>Get four of your pieces in a row: across, up and down, or on a slant.</p>
+            <h3>Playing MinnieMax</h3>
+            <p>
+              Under the board, set either side to Low, Mid or High and MinnieMax plays it. Leave both on Manual and it
+              shades the column it would pick.
+            </p>
+          </ps-help>
+          <ps-theme-toggle></ps-theme-toggle>
+        </div>
+      </header>
+
+      <div class="ps-container ps-panes">
+        <div class="ps-pane ps-pane--sticky">
+          <p class="ps-turn" id="turn" aria-live="polite"></p>
+          <div class="ps-board"><div class="board" id="board"></div></div>
+          <p class="ps-hint ps-center" id="hint"></p>
+        </div>
+        <div class="ps-pane ps-pane--middle">
+          <minnie-max-controls sides="Red,Yellow"></minnie-max-controls>
+          <details class="ps-details">
+            <summary>How this page is built</summary>
+            <p>
+              Four scripts and a stylesheet, with no build step.
+              <a href="https://bracketdash.github.io/playset/">Playset</a>
+              draws the page and the pieces, and its utils plugin lists every line of four (<code>grid.lines</code>).
+              MinnieMax, loaded as two Playset plugins, plays the game: the rules are about 30 lines, and the control
+              bar above takes Playset's colors by itself, in light and dark.
+            </p>
+          </details>
+        </div>
+      </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/gh/bracketdash/playset@1/playset.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/bracketdash/playset@1/plugins/utils/playset-utils.js"></script>
+    <script src="../../minnie-max.js"></script>
+    <script src="../../minnie-max-controls.js"></script>
+    <script>
+      const COLS = 7;
+      const ROWS = 6;
+      const MARK = { 1: "r", 2: "y" };
+      const NAME = { r: "Red", y: "Yellow" };
+      const COLOR = { r: "red", y: "yellow" };
+      const WIN = 10000;
+      // Every run of four squares, from Playset's utils. Squares count row by row from the top left.
+      const LINES = Playset.grid.lines(4, COLS, ROWS);
+      const $ = (id) => document.getElementById(id);
+
+      /* ---------- the rules ---------- */
+
+      // A state is the 42 squares as a string: "r", "y" or "." for empty.
+      const landing = (board, col) => {
+        for (let row = ROWS - 1; row >= 0; row--) if (board[row * COLS + col] === ".") return row * COLS + col;
+        return -1;
+      };
+      const winningLine = (board) =>
+        LINES.find(
+          ([a, b, c, d]) => board[a] !== "." && board[a] === board[b] && board[a] === board[c] && board[a] === board[d],
+        );
+
+      // How good a board is for a mark: lines it could still fill, worth more the fuller they are.
+      function promise(board, mark) {
+        let total = 0;
+        for (const line of LINES) {
+          let mine = 0;
+          let theirs = 0;
+          for (const i of line) {
+            if (board[i] === mark) mine++;
+            else if (board[i] !== ".") theirs++;
+          }
+          if (!theirs && mine) total += mine * mine;
+        }
+        return total;
+      }
+
+      const minnie = new Playset.MinnieMax({
+        el: document.querySelector("minnie-max-controls"),
+        localStorageKey: "minniemax-example-four",
+        p2: "medium",
+        initialState: ".".repeat(COLS * ROWS),
+        getMoves: ({ state }) => [3, 2, 4, 1, 5, 0, 6].filter((col) => state[col] === "."), // the middle first
+        getNextState: ({ state, player, move }) => {
+          const i = landing(state, move);
+          return { state: state.slice(0, i) + MARK[player] + state.slice(i + 1), player: player === 1 ? 2 : 1 };
+        },
+        getStateScore: ({ state, player, movesRemaining }) => {
+          const line = winningLine(state);
+          if (line) return state[line[0]] === MARK[player] ? WIN + movesRemaining : 0; // sooner is better
+          return promise(state, MARK[player]);
+        },
+        isGameOver: ({ state }) => !!winningLine(state) || !state.includes("."),
+        getStateKey: ({ state, player }) => state + player,
+        isValidState: ({ state }) => typeof state === "string" && /^[ry.]{42}$/.test(state),
+        onChange: draw,
+      });
+
+      /* ---------- the page ---------- */
+
+      function draw({ minnie }) {
+        const { state, player } = minnie.getState();
+        const line = winningLine(state);
+        const over = minnie.isGameOver({ state });
+        const waiting = minnie.isAiTurn();
+        const focused = document.activeElement?.dataset?.col;
+        $("board").innerHTML = Array.from({ length: COLS }, (_, col) => {
+          const slots = Array.from({ length: ROWS }, (_, row) => {
+            const i = row * COLS + col;
+            const mark = state[i];
+            const piece =
+              mark === "."
+                ? ""
+                : `<span class="ps-dot ps-dot--${COLOR[mark]}${line?.includes(i) ? " is-won" : ""}"></span>`;
+            return `<span class="slot" data-i="${i}">${piece}</span>`;
+          }).join("");
+          const full = state[col] !== ".";
+          return `<button type="button" class="ps-plain column" data-col="${col}" aria-label="Column ${col + 1}${full ? ", full" : ""}"${full || over || waiting ? " disabled" : ""}>${slots}</button>`;
+        }).join("");
+        if (focused !== undefined && !$("board").children[focused].disabled) $("board").children[focused].focus();
+
+        const mark = MARK[player];
+        const turn = $("turn");
+        turn.classList.toggle("is-over", over);
+        turn.innerHTML = line
+          ? `<span class="ps-dot ps-dot--${COLOR[state[line[0]]]}"></span>${NAME[state[line[0]]]} wins!`
+          : over
+            ? "It's a draw."
+            : `<span class="ps-dot ps-dot--${COLOR[mark]}"></span>${NAME[mark]} to move`;
+        $("hint").textContent = over
+          ? "Tap New Game to play again."
+          : waiting
+            ? "MinnieMax is thinking…"
+            : "Tap a column.";
+
+        if (over || !minnie.shouldShowBestMove()) return;
+        minnie.getScoredMoves().then((moves) => {
+          if (!moves || !moves.length) return; // the game moved on while it was thinking
+          const best = moves[0].move;
+          const column = $("board").children[best];
+          column.classList.add("is-best");
+          column.setAttribute("aria-label", `Column ${best + 1}, suggested`);
+          column.querySelector(`[data-i="${landing(state, best)}"]`).innerHTML =
+            `<span class="ps-dot ps-dot--${COLOR[mark]} ps-dot--ghost"></span>`;
+          $("hint").textContent = "MinnieMax suggests the shaded column.";
+        });
+      }
+
+      $("board").addEventListener("click", (e) => {
+        const column = e.target.closest(".column");
+        if (!column || column.disabled) return;
+        const { state, player } = minnie.getState();
+        const next = minnie.getNextState({ state, player, move: +column.dataset.col });
+        minnie.pushState(next.state, next.player); // saves, then runs onChange
+      });
+    </script>
+  </body>
+</html>

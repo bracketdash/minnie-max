@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": [],
+    "paths": {
+      "minnie-max": ["../../minnie-max.d.ts"],
+      "minnie-max/controls": ["../../minnie-max-controls.d.ts"],
+      "minnie-max/types/jsx": ["../../types/jsx.d.ts"]
+    }
+  },
+  "files": ["check.ts"]
+}

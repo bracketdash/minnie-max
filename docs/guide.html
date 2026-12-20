@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The MinnieMax guide</title>
+    <meta
+      name="description"
+      content="Everything MinnieMax does: the rules you write, asking for advice, playing against it, the control bar, using it with Playset, and running it in Node."
+    />
+    <meta name="theme-color" content="#f8e6c9" />
+    <script>
+      {
+        let t;
+        try {
+          t = localStorage.getItem("minniemax-theme");
+        } catch (e) {}
+        document.documentElement.dataset.theme =
+          t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      }
+    </script>
+    <link rel="icon" href="assets/logo.webp" />
+    <link rel="stylesheet" href="assets/site.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="index.html"><img src="assets/logo.webp" width="36" height="36" alt="" />MinnieMax</a>
+        <nav aria-label="Pages">
+          <a href="guide.html" aria-current="page">Guide</a>
+          <a href="examples/index.html">Examples</a>
+          <a href="https://github.com/bracketdash/minnie-max">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap prose docs">
+      <h1>The MinnieMax guide</h1>
+      <p class="lede">
+        Everything MinnieMax does, with the reasons behind it. For a quick look, start with the
+        <a href="index.html">home page</a> or the <a href="examples/index.html">examples</a>.
+      </p>
+      <nav aria-label="On this page">
+        <ul class="contents">
+          <li><a href="#getting-started">Getting started</a></li>
+          <li><a href="#how-it-thinks">How it thinks</a></li>
+          <li><a href="#the-rules-you-write">The rules you write</a></li>
+          <li><a href="#options">Options</a></li>
+          <li><a href="#asking-for-advice">Asking for advice</a></li>
+          <li><a href="#playing-against-minniemax">Playing against MinnieMax</a></li>
+          <li><a href="#going-round-in-circles">Going round in circles</a></li>
+          <li><a href="#the-game">The game</a></li>
+          <li><a href="#the-control-bar">The control bar</a></li>
+          <li><a href="#with-playset">With Playset</a></li>
+          <li><a href="#without-a-page">Without a page</a></li>
+          <li><a href="#typescript-and-frameworks">TypeScript and frameworks</a></li>
+          <li><a href="#coming-from-version-6">Coming from version 6</a></li>
+        </ul>
+      </nav>
+      <h2 id="getting-started">Getting started</h2>
+      <p>
+        MinnieMax is two small files with no dependencies and no build step. <code>minnie-max.js</code> is the engine:
+        it knows nothing about pages. <code>minnie-max-controls.js</code> is the control bar, an element people use to
+        choose who plays each side. Use the engine alone, or both.
+      </p>
+      <p>
+        Download
+        <a href="https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max.js">minnie-max.js</a> and
+        <a href="https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max-controls.js"
+          >minnie-max-controls.js</a
+        >
+        and put them next to your page, or link them through jsDelivr:
+        <code>https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@6/minnie-max.js</code> and the same for
+        <code>minnie-max-controls.js</code>. A page that uses them works opened straight from disk.
+      </p>
+      <pre tabindex="0"><code>&lt;minnie-max-controls&gt;&lt;/minnie-max-controls&gt;
+
+&lt;script src=&quot;minnie-max.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;minnie-max-controls.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+  new MinnieMax({
+    el: document.querySelector(&quot;minnie-max-controls&quot;), // the control bar
+    localStorageKey: &quot;my-game&quot;, // where the game is saved
+
+    // The rules. Player 1 moves first.
+    initialState: { /* your starting position, as plain data */ },
+    getMoves: ({ state, player }) =&gt; [ /* every legal move */ ],
+    getNextState: ({ state, player, move }) =&gt; ({ state: nextState, player: nextPlayer }),
+    getStateScore: ({ state, player }) =&gt; 0, // how good this is for `player`
+    isGameOver: ({ state }) =&gt; false,
+
+    // Runs at the start and after every change: draw the board, then ask for advice.
+    onChange: ({ minnie }) =&gt; {
+      draw(minnie.getState());
+      if (!minnie.shouldShowBestMove()) return; // &quot;Highlight best move&quot; is off, or MinnieMax is to move
+      minnie.getScoredMoves().then((moves) =&gt; {
+        if (moves &amp;&amp; moves.length) highlight(moves[0].move); // moves[0] is the best
+      });
+    },
+  });
+&lt;/script&gt;
+</code></pre>
+      <p>
+        When a player moves, work out the next step and push it. That saves the game and runs
+        <code>onChange</code> again:
+      </p>
+      <pre tabindex="0"><code>const next = minnie.getNextState({ ...minnie.getState(), move });
+minnie.pushState(next.state, next.player);
+</code></pre>
+      <p>With npm (MinnieMax isn&#39;t on npm yet, so for now it installs from GitHub):</p>
+      <pre tabindex="0"><code>npm install github:bracketdash/minnie-max
+</code></pre>
+      <pre tabindex="0"><code>import MinnieMax from &quot;minnie-max&quot;;
+import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; leave it out for the engine alone
+</code></pre>
+      <h2 id="how-it-thinks">How it thinks</h2>
+      <p>
+        MinnieMax plays minimax: it assumes both players pick their best move at every step, so a move is worth
+        what&#39;s left after the opponent&#39;s best reply. Your <code>getStateScore</code> scores the positions where
+        it stops looking (the game is over, or it has looked as far ahead as it&#39;s going to). It scores each one as
+        the player&#39;s score minus their opponent&#39;s.
+      </p>
+      <p>
+        How far ahead it looks comes from the <strong>effort</strong>: Low, Mid or High (<code>&quot;low&quot;</code>,
+        <code>&quot;medium&quot;</code> or <code>&quot;high&quot;</code> in code), a time limit of 450, 900 or 4600
+        milliseconds. MinnieMax looks 1 move ahead, then 2, then 3, and so on, and keeps the deepest answer it finished
+        in time. It stops sooner if every line has reached the end of the game, since looking further would change
+        nothing. It works in slices of about 10 milliseconds (<code>MinnieMax.sliceTime</code>), and between slices it
+        lets the page handle taps, timers and drawing, so the page never freezes while it thinks, even partway through a
+        pass. So the same effort looks further ahead late in a game, and on a faster device.
+      </p>
+      <p>
+        Every move gets a full search, so every score is exact for the depth, not just the best one. A page can label
+        each move as a win, a loss, a draw, or how good. Alpha-beta pruning skips lines that can&#39;t change a score.
+      </p>
+      <p>Four things make it smarter or faster:</p>
+      <ul>
+        <li>
+          <strong>Prefer quick wins.</strong> <code>getStateScore</code> gets <code>movesRemaining</code>, the
+          look-ahead left when the game ended. Add it to a win&#39;s score so a win in two beats a win in six.
+        </li>
+        <li>
+          <strong>List likely good moves first</strong> in <code>getMoves</code> (the center first, captures first).
+          Pruning skips more that way, and equal scores keep your order.
+        </li>
+        <li>
+          <strong>Name positions with <code>getStateKey</code></strong
+          >, so a position reached by different move orders is worked out once. It also lets MinnieMax try the best move
+          from the shallower pass first, which often makes each pass several times faster.
+        </li>
+        <li>
+          <strong>Make the scorer and the rules quick.</strong> Every position it saves time on is time to look a move
+          further ahead.
+        </li>
+      </ul>
+      <h2 id="the-rules-you-write">The rules you write</h2>
+      <div class="table" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th>Config</th>
+              <th>Needed</th>
+              <th>What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>getMoves({ state, player })</code></td>
+              <td>required</td>
+              <td>
+                Every legal move for <code>player</code>, as an array. A move can be anything: a number, a string, an
+                object.
+              </td>
+            </tr>
+            <tr>
+              <td><code>getNextState({ state, player, move })</code></td>
+              <td>required</td>
+              <td>
+                <code>{ state, player }</code> after the move: the new state, and who moves next. Give the same player
+                back for an extra turn. If a turn is split into steps that different players decide (one player picks a
+                piece and the other places it), name each step&#39;s decider.
+              </td>
+            </tr>
+            <tr>
+              <td><code>getStateScore({ state, player, movesRemaining, lastPlayer })</code></td>
+              <td>required</td>
+              <td>
+                How good <code>state</code> is for <code>player</code>, as a number; higher is better.
+                <code>lastPlayer</code> made the move that led here.
+              </td>
+            </tr>
+            <tr>
+              <td><code>isGameOver({ state })</code></td>
+              <td></td>
+              <td>
+                <code>true</code> once the game is over. Without it, the game ends when the player to move has no moves.
+              </td>
+            </tr>
+            <tr>
+              <td><code>initialState</code></td>
+              <td></td>
+              <td>
+                The position a new game starts from. <code>minnie.initialState</code> can be changed later, to start a
+                different variant.
+              </td>
+            </tr>
+            <tr>
+              <td><code>getStateKey({ state, player })</code></td>
+              <td></td>
+              <td>
+                A string that names the position with <code>player</code> to move, such as
+                <code>state.board.join(&quot;&quot;) + player</code>. Two positions with the same key must play out the
+                same.
+              </td>
+            </tr>
+            <tr>
+              <td><code>isValidState({ state, player })</code></td>
+              <td></td>
+              <td>
+                Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left,
+                a new game starts.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Every function also gets <code>minnie</code>, the MinnieMax itself. States are saved with
+        <code>JSON.stringify</code>, so keep them to plain data.
+      </p>
+      <h2 id="options">Options</h2>
+      <div class="table" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th>Config</th>
+              <th>Default</th>
+              <th>What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>el</code></td>
+              <td>none</td>
+              <td>
+                The control bar: a <code>&lt;minnie-max-controls&gt;</code> element, or any element to draw the bar in.
+                Needs <code>minnie-max-controls.js</code>. Leave it out for no control bar.
+              </td>
+            </tr>
+            <tr>
+              <td><code>localStorageKey</code></td>
+              <td>none</td>
+              <td>
+                Where the game&#39;s history is saved, with the choices beside it (the key plus <code>-p1</code>,
+                <code>-p2</code> and <code>-highlight</code>). Leave it out to save nothing.
+              </td>
+            </tr>
+            <tr>
+              <td><code>p1</code>, <code>p2</code></td>
+              <td><code>&quot;manual&quot;</code></td>
+              <td>
+                Who plays each side at first: <code>&quot;manual&quot;</code> (a person) or
+                <code>&quot;low&quot;</code>, <code>&quot;medium&quot;</code> or
+                <code>&quot;high&quot;</code> (MinnieMax, thinking that hard). Saved choices win over these.
+              </td>
+            </tr>
+            <tr>
+              <td><code>effort</code></td>
+              <td><code>&quot;medium&quot;</code></td>
+              <td>How hard suggestions for a player on Manual think.</td>
+            </tr>
+            <tr>
+              <td><code>efforts</code></td>
+              <td><code>MinnieMax.efforts</code></td>
+              <td>
+                This game&#39;s time for each effort, in milliseconds, for any you want to change:
+                <code>{ high: 8000 }</code> gives High 8 seconds and keeps the others.
+              </td>
+            </tr>
+            <tr>
+              <td><code>maxMovesAhead</code></td>
+              <td><code>Infinity</code></td>
+              <td>
+                The most moves (turns, counting both players) a search looks ahead, however much time is left. Handy in
+                tests, with an effort of <code>Infinity</code> milliseconds, to look exactly so many moves ahead.
+              </td>
+            </tr>
+            <tr>
+              <td><code>minMoveTime</code></td>
+              <td><code>333</code></td>
+              <td>
+                The least time, in milliseconds, MinnieMax takes over a move of its own, even when its search is done
+                sooner, so people can follow the game.
+              </td>
+            </tr>
+            <tr>
+              <td><code>highlight</code></td>
+              <td><code>true</code></td>
+              <td>Whether <em>Highlight best move</em> starts on. A saved choice wins.</td>
+            </tr>
+            <tr>
+              <td><code>playAs</code></td>
+              <td><code>true</code></td>
+              <td>
+                Whether a control bar shows its P1 and P2 rows. With <code>false</code>, <code>p1</code> and
+                <code>p2</code> still work from code.
+              </td>
+            </tr>
+            <tr>
+              <td><code>onChange({ minnie })</code></td>
+              <td></td>
+              <td>
+                Runs once at the start, then after every change to the game, <code>p1</code>, <code>p2</code>,
+                <code>effort</code> or <code>highlight</code>, from your code or from the control bar. Draw everything
+                here.
+              </td>
+            </tr>
+            <tr>
+              <td><code>onReady({ minnie })</code></td>
+              <td></td>
+              <td>
+                Runs once, after the saved game is loaded and the control bar is drawn, before the first
+                <code>onChange</code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h2 id="asking-for-advice">Asking for advice</h2>
+      <p>
+        <strong><code>getScoredMoves(state, player)</code></strong> returns a Promise of every legal move with its
+        score, best first: <code>[{ move, score, depth }]</code>. <code>depth</code> is how many moves ahead it looked.
+        The time is <code>getTimeLimit(player)</code>: that player&#39;s own effort when MinnieMax plays them, and
+        <code>effort</code> when they&#39;re on Manual.
+      </p>
+      <ul>
+        <li>With no arguments, it scores the current step.</li>
+        <li>A finished game has no moves to suggest, so it gets <code>[]</code>.</li>
+        <li>
+          If the game, <code>p1</code>, <code>p2</code>, <code>effort</code> or <code>highlight</code> changes before
+          the search finishes, the search stops and it gets <code>null</code>. Ignore that answer;
+          <code>onChange</code> asks again for the new position.
+        </li>
+        <li>If one of your functions throws, the Promise rejects with that error.</li>
+        <li>
+          While it thinks, <code>isThinking(player)</code> is true, and that player&#39;s orb glows in the control bar.
+        </li>
+      </ul>
+      <h2 id="playing-against-minniemax">Playing against MinnieMax</h2>
+      <p>
+        Each player, <code>p1</code> and <code>p2</code>, is <code>&quot;manual&quot;</code>,
+        <code>&quot;low&quot;</code>, <code>&quot;medium&quot;</code> or <code>&quot;high&quot;</code>. Both on Manual
+        is the trainer (MinnieMax only advises), one on an effort plays against you, and both on an effort play each
+        other while you watch, each at its own effort. They can be changed at any time, even mid-game.
+      </p>
+      <p>
+        On its turn, MinnieMax works out its best move and plays it with <code>pushState</code>, so
+        <code>onChange</code> runs as for any move. The effort is the most it thinks over a move, not the least: once
+        its search is done it moves, though never in less than a third of a second (<code>minMoveTime</code>). If the
+        game changes first (an undo, a new game, a move of yours, a different choice), it drops that move. With extra
+        turns, it keeps going while it&#39;s still its turn.
+      </p>
+      <p>Your page only has to stay out of its way:</p>
+      <ul>
+        <li>
+          <code>minnie.isAiTurn()</code> is <code>true</code> while MinnieMax is working out its move. Don&#39;t take
+          moves from the board then, and don&#39;t ask for advice.
+        </li>
+        <li>
+          <code>minnie.shouldShowBestMove()</code> is <code>true</code> when <em>Highlight best move</em> is on and the
+          player to move is on Manual. Ask it before asking for advice, and show the best move only when it&#39;s
+          <code>true</code>.
+        </li>
+        <li>
+          <code>minnie.isDrawByRepetition()</code> is <code>true</code> once the same position has come up three times.
+          Treat the game as over, and say so.
+        </li>
+        <li>
+          Undo (<code>undo()</code>, and Undo Move in the bar) goes back to your last turn, taking MinnieMax&#39;s reply
+          back too. While it plays both sides there&#39;s no turn of yours to go back to, so <code>canUndo()</code> is
+          false.
+        </li>
+      </ul>
+      <h2 id="going-round-in-circles">Going round in circles</h2>
+      <p>
+        In some games pieces can move back and forth, so the same position can come up again and again. Two players who
+        each think a move is their best can then swap the same two moves forever. So MinnieMax keeps a draw rule like
+        chess&#39;s, and steers its own play away from it:
+      </p>
+      <ul>
+        <li>
+          <strong>The third time is a draw.</strong> Once the current position, with the same player to move, has come
+          up three times, <code>isDrawByRepetition()</code> is <code>true</code>, <code>getScoredMoves()</code> gets
+          <code>[]</code>, and MinnieMax plays no more moves of its own. Undo or a new game carries on from there.
+        </li>
+        <li>
+          <strong>MinnieMax doesn&#39;t make that move itself.</strong> When its best move would bring a position up for
+          the third time, it plays one of its other moves instead, picked at random. Only when every move would do it
+          does the draw stand. Its suggestions are unchanged: a player who wants the draw can still take it.
+        </li>
+        <li>
+          <strong>Going back scores as a draw.</strong> A line that leads back to a position the game has already been
+          in scores 0, so a player who&#39;s ahead looks for another way. Of two moves with the same score, the one that
+          goes somewhere new comes first.
+        </li>
+      </ul>
+      <p>
+        Only positions reached by moves count: a board set up or edited by hand, a turn handed over or a new variant
+        starts the count again. Positions are told apart by <code>getStateKey</code> when the game has one, and by the
+        whole state otherwise. A game whose positions can never come back never meets either rule.
+      </p>
+      <h2 id="the-game">The game</h2>
+      <div class="table" tabindex="0">
+        <table>
+          <tbody>
+            <tr>
+              <th scope="row"><code>getState()</code></th>
+              <td>The current step, <code>{ state, player }</code>, with <code>player</code> to move.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>pushState(state, player)</code></th>
+              <td>Adds a step, saves, and runs <code>onChange</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replaceState(state, player)</code></th>
+              <td>
+                Swaps the current step for another (to fix the board, or hand over the turn), saves, and runs
+                <code>onChange</code>.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>undo()</code>, <code>canUndo()</code></th>
+              <td>
+                Goes back to the last turn a person played, and whether there is one. <code>undo()</code> returns
+                <code>false</code> if there was nothing to undo.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>newGame()</code></th>
+              <td>Starts again from <code>initialState</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>history</code></th>
+              <td>Every step so far, oldest first. Read it freely; change it with the methods above.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>p1</code>, <code>p2</code></th>
+              <td>Who plays each side. Setting one saves it and runs <code>onChange</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>isAi(player)</code>, <code>aiPlayer</code>, <code>isAiTurn()</code></th>
+              <td>
+                Whether MinnieMax plays a player; the players it plays as one number (0 for neither, 3 for both; read
+                only); and whether it&#39;s working out its move now.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>highlight</code>, <code>shouldShowBestMove()</code></th>
+              <td>Whether <em>Highlight best move</em> is on, and whether to show the best move now.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>isThinking(player)</code></th>
+              <td>
+                Whether MinnieMax is thinking for that player now; with no player, whether it&#39;s thinking at all.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>isDrawByRepetition()</code></th>
+              <td>Whether the current position has come up three times.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>effort</code>, <code>timeLimit</code>, <code>getTimeLimit(player)</code></th>
+              <td>How hard suggestions think, that effort&#39;s time, and how long a search for a player thinks.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>efforts</code>, <code>maxMovesAhead</code>, <code>minMoveTime</code></th>
+              <td>This game&#39;s settings. Change them whenever you like.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>on(type, fn)</code>, <code>off(type, fn)</code></th>
+              <td>
+                Run a function on every <code>&quot;change&quot;</code> or <code>&quot;thinking&quot;</code>. See below.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        The rules you passed in are on the instance too (<code>minnie.getNextState(...)</code>,
+        <code>minnie.isGameOver(...)</code>), so your page and the engine share one copy.
+      </p>
+      <div class="table" tabindex="0">
+        <table>
+          <tbody>
+            <tr>
+              <th scope="row"><code>MinnieMax.efforts</code></th>
+              <td>The default times: <code>{ low: 450, medium: 900, high: 4600 }</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>MinnieMax.repeatsForDraw</code></th>
+              <td>How many times one position can come up before the game is a draw: 3.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>MinnieMax.sliceTime</code></th>
+              <td>How long, in milliseconds, a search works before it gives the page a turn: 10.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>MinnieMax.memoSize</code></th>
+              <td>
+                How many positions a search remembers with <code>getStateKey</code> before it starts forgetting the
+                oldest: 131072.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row"><code>MinnieMax.version</code></th>
+              <td>The version, such as <code>&quot;6.2.1&quot;</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="listening">Listening</h3>
+      <p>
+        <code>onChange</code> is one function, set in the config. <code>on</code> lets any number of parts of a page
+        listen, and it&#39;s how the control bar keeps up:
+      </p>
+      <pre
+        tabindex="0"
+      ><code>const stop = minnie.on(&quot;change&quot;, ({ minnie }) =&gt; drawScore(minnie.getState()));
+minnie.on(&quot;thinking&quot;, ({ minnie }) =&gt; spinner.classList.toggle(&quot;on&quot;, minnie.isThinking()));
+stop(); // or minnie.off(&quot;change&quot;, fn)
+</code></pre>
+      <p>
+        <code>&quot;change&quot;</code> runs at the same moments as <code>onChange</code>, just before it.
+        <code>&quot;thinking&quot;</code> runs when <code>isThinking</code> changes for a player.
+      </p>
+      <h2 id="the-control-bar">The control bar</h2>
+      <p>
+        <code>&lt;minnie-max-controls&gt;</code> has a row for each player, <strong>P1</strong> (who moves first) and
+        <strong>P2</strong>. Each row offers <strong>Manual</strong>, or <strong>Low</strong>, <strong>Mid</strong> or
+        <strong>High</strong> under an &quot;AI&quot; label, and has an orb that glows while MinnieMax thinks for that
+        player. Under the rows are <em>Highlight best move</em> (grayed out while MinnieMax plays both sides),
+        <em>New Game</em> and <em>Undo Move</em>. Every control is a real button or checkbox, so it works from the
+        keyboard and with a screen reader.
+      </p>
+      <p>Pass the element as <code>el</code>, or connect it yourself:</p>
+      <pre tabindex="0"><code>const bar = document.querySelector(&quot;minnie-max-controls&quot;);
+bar.engine = minnie; // or null, to disconnect it
+</code></pre>
+      <div class="table" tabindex="0">
+        <table>
+          <tbody>
+            <tr>
+              <th scope="row"><code>sides=&quot;Red,Blue&quot;</code></th>
+              <td>The players&#39; names, in place of P1 and P2.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>hide-players</code></th>
+              <td>Leaves out the rows. A game with <code>playAs: false</code> does the same.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>hide-highlight</code></th>
+              <td>Leaves out the checkbox.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>engine</code></th>
+              <td>The MinnieMax the bar controls, or <code>null</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>labels</code></th>
+              <td>
+                The words on the bar. Set any of <code>p1</code>, <code>p2</code>, <code>manual</code>, <code>ai</code>,
+                <code>low</code>, <code>medium</code>, <code>high</code>, <code>highlight</code>,
+                <code>newGame</code> and <code>undo</code>:
+                <code>bar.labels = { newGame: &quot;Start over&quot; }</code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <code>el</code> can also be a plain element, such as a <code>&lt;div&gt;</code>: the bar is drawn in a shadow
+        root of its own, as in earlier versions.
+      </p>
+      <h3 id="styling-it">Styling it</h3>
+      <p>
+        The bar draws in a shadow root, so a page&#39;s CSS can&#39;t break it by accident. Its colors come from custom
+        properties, which do cross that line. Set any of these on the element or anything above it:
+      </p>
+      <pre tabindex="0"><code>minnie-max-controls {
+  --minniemax-accent: #c4472c; /* the orb, the focus ring, the checkbox */
+  --minniemax-surface: #fffaf2; /* buttons, and the chosen choice */
+  --minniemax-surface-2: #f6ebda; /* a button under the pointer */
+  --minniemax-surface-3: #efe0c8; /* the track behind the choices */
+  --minniemax-line-strong: #dbc6a6; /* outlines */
+  --minniemax-ink: #2b211b; /* the chosen choice&#39;s text */
+  --minniemax-text: #4a3d33; /* names and buttons */
+  --minniemax-muted: #7a6a5c; /* the other choices */
+  --minniemax-radius: 8px;
+}
+</code></pre>
+      <p>
+        There are <code>--minniemax-accent-hover</code> and <code>--minniemax-accent-press</code> too, for the orb&#39;s
+        swirl, and <code>--minniemax-shadow-sm</code> and <code>--minniemax-ease</code>. With none set, the bar has
+        colors of its own, light or dark to match the page&#39;s <code>color-scheme</code>. On a page that uses
+        <a href="https://bracketdash.github.io/playset/">Playset</a>, it takes Playset&#39;s colors.
+      </p>
+      <p>
+        Its parts can be styled with <code>::part()</code>: <code>button</code> (New Game and Undo Move),
+        <code>players</code> (both rows), <code>player</code> (each row), <code>choice</code> (each choice; Manual is
+        also <code>manual</code>), <code>ai-label</code>, <code>orb</code> and <code>highlight</code>.
+      </p>
+      <pre tabindex="0"><code>minnie-max-controls::part(button) {
+  border-radius: 999px;
+}
+</code></pre>
+      <h3 id="your-own-controls">Your own controls</h3>
+      <p>
+        The bar is optional. Everything it does is one line of the engine&#39;s, so your own buttons work just as well:
+      </p>
+      <pre tabindex="0"><code>newGameButton.onclick = () =&gt; minnie.newGame();
+undoButton.onclick = () =&gt; minnie.undo();
+levelSelect.onchange = () =&gt; (minnie.p2 = levelSelect.value); // &quot;manual&quot;, &quot;low&quot;, &quot;medium&quot; or &quot;high&quot;
+
+minnie.on(&quot;change&quot;, () =&gt; {
+  undoButton.disabled = !minnie.canUndo();
+  levelSelect.value = minnie.p2;
+});
+minnie.on(&quot;thinking&quot;, () =&gt; orb.classList.toggle(&quot;on&quot;, minnie.isThinking(2)));
+</code></pre>
+      <h2 id="with-playset">With Playset</h2>
+      <p>
+        <a href="https://bracketdash.github.io/playset/">Playset</a> is a UI kit for games and puzzles. MinnieMax works
+        without it, and fits right in with it: on a page that loads both, in any order, MinnieMax is two Playset
+        plugins.
+      </p>
+      <pre tabindex="0"><code>&lt;link rel=&quot;stylesheet&quot; href=&quot;playset.css&quot; /&gt;
+&lt;script src=&quot;playset.js&quot; defer&gt;&lt;/script&gt;
+&lt;script src=&quot;minnie-max.js&quot; defer&gt;&lt;/script&gt;
+&lt;script src=&quot;minnie-max-controls.js&quot; defer&gt;&lt;/script&gt;
+</code></pre>
+      <div class="table" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th>Plugin</th>
+              <th>File</th>
+              <th>What it adds</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>minniemax</code></td>
+              <td><code>minnie-max.js</code></td>
+              <td><code>Playset.MinnieMax</code>, the engine.</td>
+            </tr>
+            <tr>
+              <td><code>minniemax-controls</code></td>
+              <td><code>minnie-max-controls.js</code></td>
+              <td><code>Playset.MinnieMaxControls</code>, the element. It requires <code>minniemax</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <code>Playset.has(&quot;minniemax&quot;)</code> says whether it&#39;s there. The control bar takes Playset&#39;s
+        colors, corners and light or dark theme, with nothing to set up.
+      </p>
+      <p>
+        To use Playset&#39;s own <code>&lt;ps-seats&gt;</code> element in place of the bar&#39;s rows, bind it to a
+        game. The seats then show and set who plays each side, and the orb of the side MinnieMax is thinking for turns:
+      </p>
+      <pre tabindex="0"><code>&lt;ps-seats id=&quot;seats&quot; sides=&quot;Red,Blue&quot;&gt;&lt;/ps-seats&gt;
+&lt;ps-confirm id=&quot;again&quot; again=&quot;Tap again to start over&quot;&gt;&lt;button&gt;New game&lt;/button&gt;&lt;/ps-confirm&gt;
+</code></pre>
+      <pre
+        tabindex="0"
+      ><code>const minnie = new Playset.MinnieMax({ ...rules, localStorageKey: &quot;my-game&quot;, onChange: draw });
+const unbind = MinnieMax.bindSeats(minnie, document.getElementById(&quot;seats&quot;));
+document.getElementById(&quot;again&quot;).addEventListener(&quot;confirm&quot;, () =&gt; minnie.newGame());
+</code></pre>
+      <h2 id="without-a-page">Without a page</h2>
+      <p>The engine runs anywhere JavaScript does, Node and workers included:</p>
+      <pre
+        tabindex="0"
+      ><code>const MinnieMax = require(&quot;minnie-max&quot;); // or: import MinnieMax from &quot;minnie-max&quot;
+const engine = new MinnieMax({ effort: &quot;high&quot;, getMoves, getNextState, getStateScore, isGameOver });
+engine.getScoredMoves(state, 1).then((moves) =&gt; console.log(moves[0]));
+</code></pre>
+      <p>
+        That&#39;s how MinnieMax&#39;s own tests run, and how a game&#39;s tests can check the advice. To check it
+        against a plain search at an exact depth, take away the time limit and cap the depth instead:
+        <code>{ maxMovesAhead: 6, efforts: { medium: Infinity } }</code> looks exactly 6 moves ahead however long it
+        takes.
+      </p>
+      <h2 id="typescript-and-frameworks">TypeScript and frameworks</h2>
+      <p>The types come with the package. A game&#39;s states and moves can be typed:</p>
+      <pre tabindex="0"><code>import MinnieMax, { type ScoredMove } from &quot;minnie-max&quot;;
+
+const minnie = new MinnieMax&lt;Board, Square&gt;({ ...rules });
+const best: ScoredMove&lt;Square&gt; | undefined = (await minnie.getScoredMoves())?.[0];
+</code></pre>
+      <p>
+        <code>&lt;minnie-max-controls&gt;</code> is a standard custom element, so it works in any framework. Its typings
+        for templates are generated from the
+        <a href="https://github.com/bracketdash/minnie-max/blob/main/custom-elements.json">custom elements manifest</a>:
+        <code>minnie-max/types/jsx</code> (React, Preact, Solid), <code>minnie-max/types/vue</code> and
+        <code>minnie-max/types/svelte</code>.
+      </p>
+      <h2 id="coming-from-version-6">Coming from version 6</h2>
+      <p>
+        Version 7 splits the one file in two. A page that used the control bar needs one more line, and nothing else has
+        to change:
+      </p>
+      <pre tabindex="0"><code>&lt;script src=&quot;minnie-max.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;minnie-max-controls.js&quot;&gt;&lt;/script&gt;
+</code></pre>
+      <ul>
+        <li>
+          The bar&#39;s colors are now <code>--minniemax-*</code> custom properties (and Playset&#39;s
+          <code>--ps-*</code>), not <code>--hl-*</code>.
+        </li>
+        <li>
+          <code>el</code> still takes any element. <code>&lt;minnie-max-controls&gt;</code> is new, and so are its
+          <code>sides</code>, <code>labels</code>, <code>hide-players</code> and <code>hide-highlight</code>.
+        </li>
+        <li>
+          New on the engine: <code>on()</code>, <code>off()</code>, <code>isThinking()</code> and
+          <code>canUndo()</code>.
+        </li>
+        <li>Saved games and choices carry over.</li>
+      </ul>
+    </main>
+
+    <footer class="wrap footer">
+      <p>
+        <a href="index.html">MinnieMax</a> · <a href="https://github.com/bracketdash/minnie-max">GitHub</a> ·
+        <a href="https://github.com/bracketdash/minnie-max/releases">Releases</a> ·
+        <a href="https://bracketdash.github.io/playset/">Playset</a>
+      </p>
+    </footer>
+    <script src="assets/theme.js"></script>
+  </body>
+</html>

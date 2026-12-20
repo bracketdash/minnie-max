@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en" data-ps-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#28343f" />
+    <title>Nim: the MinnieMax engine with Playset's controls</title>
+    <meta
+      name="description"
+      content="Nim built with the MinnieMax engine alone, run from Playset's own seats, switch and buttons instead of MinnieMax's control bar."
+    />
+    <script>
+      try {
+        document.documentElement.dataset.psTheme = localStorage.getItem("ps-theme") || "auto";
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/bracketdash/playset@1/playset.css" />
+    <style>
+      /* The piles are the game's own; everything around them is Playset's. */
+      .piles {
+        display: grid;
+        gap: 10px;
+      }
+      .pile {
+        align-items: center;
+        display: flex;
+        gap: 6px;
+        min-height: 34px;
+      }
+      .pile .ps-label {
+        margin: 0;
+        width: 20px;
+      }
+      .stone {
+        border-radius: 50%;
+        display: flex;
+        padding: 3px;
+      }
+      .stone .ps-dot {
+        --ps-dot-size: 26px;
+      }
+      /* Tapping a stone takes it and the ones after it: show which. */
+      .stone:not(:disabled):hover,
+      .stone:not(:disabled):hover ~ .stone,
+      .stone.is-best {
+        background: var(--ps-accent-soft);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="ps-app">
+      <header class="ps-header">
+        <a class="ps-home" href="index.html" aria-label="MinnieMax examples"></a>
+        <h1>Nim</h1>
+        <div class="ps-header__tools">
+          <ps-help>
+            <h2>How to play Nim</h2>
+            <p>Three piles of stones. On your turn, take as many stones as you like from one pile.</p>
+            <h3>The goal</h3>
+            <p>Take the last stone.</p>
+            <h3>How to take stones</h3>
+            <p>Tap a stone to take it and every stone after it in its pile.</p>
+          </ps-help>
+          <ps-theme-toggle></ps-theme-toggle>
+        </div>
+      </header>
+
+      <div class="ps-container ps-panes">
+        <div class="ps-pane ps-pane--sticky">
+          <p class="ps-turn" id="turn" aria-live="polite"></p>
+          <div class="ps-board"><div class="piles" id="piles"></div></div>
+          <p class="ps-hint ps-center" id="hint"></p>
+        </div>
+        <div class="ps-pane ps-pane--middle">
+          <ps-seats id="seats" sides="Blue,Orange"></ps-seats>
+          <div class="ps-row">
+            <label
+              >Show the best move <span class="ps-switch"><input type="checkbox" id="highlight" /></span
+            ></label>
+          </div>
+          <div class="ps-row">
+            <ps-confirm id="again" again="Tap again to start over"><button type="button">New game</button></ps-confirm>
+            <button type="button" id="undo">Undo</button>
+          </div>
+          <details class="ps-details">
+            <summary>How this page is built</summary>
+            <p>
+              MinnieMax's engine with no control bar: <code>minnie-max.js</code> on its own would do. The controls here
+              are <a href="https://bracketdash.github.io/playset/">Playset</a>'s. <code>MinnieMax.bindSeats</code> ties
+              the seats to the game, and the switch and buttons are a line each (<code>minnie.highlight</code>,
+              <code>minnie.newGame()</code>, <code>minnie.undo()</code>), kept up to date with
+              <code>minnie.on("change", …)</code>.
+            </p>
+          </details>
+        </div>
+      </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/gh/bracketdash/playset@1/playset.js"></script>
+    <script src="../../minnie-max.js"></script>
+    <!-- Only for bindSeats: the bar itself isn't used on this page. -->
+    <script src="../../minnie-max-controls.js"></script>
+    <script>
+      const NAMES = ["Blue", "Orange"];
+      const COLORS = ["blue", "orange"];
+      const LETTERS = ["A", "B", "C"];
+      const $ = (id) => document.getElementById(id);
+
+      /* ---------- the rules: a state is the three piles, such as [3, 5, 7] ---------- */
+
+      const minnie = new MinnieMax({
+        localStorageKey: "minniemax-example-nim",
+        p2: "high",
+        initialState: [3, 5, 7],
+        // A move is { pile, take }. Bigger takes first.
+        getMoves: ({ state }) =>
+          state.flatMap((stones, pile) => Array.from({ length: stones }, (_, i) => ({ pile, take: stones - i }))),
+        getNextState: ({ state, player, move }) => ({
+          state: state.map((stones, pile) => (pile === move.pile ? stones - move.take : stones)),
+          player: player === 1 ? 2 : 1,
+        }),
+        // Whoever took the last stone wins; sooner is better.
+        getStateScore: ({ state, player, lastPlayer, movesRemaining }) =>
+          state.every((stones) => stones === 0) && lastPlayer === player ? 100 + movesRemaining : 0,
+        isGameOver: ({ state }) => state.every((stones) => stones === 0),
+        getStateKey: ({ state, player }) => state.join() + player,
+        isValidState: ({ state }) =>
+          Array.isArray(state) &&
+          state.length === 3 &&
+          state.every((n, i) => Number.isInteger(n) && n >= 0 && n <= [3, 5, 7][i]),
+        onChange: draw,
+      });
+
+      /* ---------- Playset's controls, in place of MinnieMax's bar ---------- */
+
+      MinnieMax.bindSeats(minnie, $("seats"));
+      $("highlight").addEventListener("change", (e) => (minnie.highlight = e.target.checked));
+      $("again").addEventListener("confirm", () => minnie.newGame());
+      $("undo").addEventListener("click", () => minnie.undo());
+      const controls = () => {
+        $("highlight").checked = minnie.highlight;
+        $("highlight").disabled = minnie.isAi(1) && minnie.isAi(2); // nobody to show it to
+        $("undo").disabled = !minnie.canUndo();
+        $("again").shouldAsk = () => minnie.history.length > 1 && !minnie.isGameOver(minnie.getState());
+      };
+      minnie.on("change", controls);
+      controls();
+
+      /* ---------- the page ---------- */
+
+      function draw({ minnie }) {
+        const { state, player } = minnie.getState();
+        const over = minnie.isGameOver({ state });
+        const waiting = minnie.isAiTurn();
+        $("piles").innerHTML = state
+          .map((stones, pile) => {
+            const row = Array.from({ length: stones }, (_, i) => {
+              const take = stones - i;
+              return `<button type="button" class="ps-plain stone" data-pile="${pile}" data-take="${take}" aria-label="Pile ${LETTERS[pile]}: take ${take}"${waiting ? " disabled" : ""}><span class="ps-dot ps-dot--light"></span></button>`;
+            }).join("");
+            return `<div class="pile"><span class="ps-label">${LETTERS[pile]}</span>${row}</div>`;
+          })
+          .join("");
+        const turn = $("turn");
+        turn.classList.toggle("is-over", over);
+        const who = over ? 2 - player : player - 1; // the game ends on the winner's move
+        turn.innerHTML = `<span class="ps-dot ps-dot--${COLORS[who]}"></span>${NAMES[who]} ${over ? "wins!" : "to move"}`;
+        $("hint").textContent = over
+          ? "Tap New game to play again."
+          : waiting
+            ? "MinnieMax is thinking…"
+            : "Tap a stone to take it and the ones after it.";
+
+        if (over || !minnie.shouldShowBestMove()) return;
+        minnie.getScoredMoves().then((moves) => {
+          if (!moves || !moves.length) return; // the game moved on while it was thinking
+          const { move, score } = moves[0];
+          for (const stone of $("piles").querySelectorAll(`[data-pile="${move.pile}"]`))
+            if (+stone.dataset.take <= move.take) stone.classList.add("is-best");
+          $("hint").textContent =
+            `Best: take ${move.take} from pile ${LETTERS[move.pile]}` +
+            (score > 50 ? ", and you can't lose." : score < -50 ? ", though it loses to perfect play." : ".");
+        });
+      }
+
+      $("piles").addEventListener("click", (e) => {
+        const stone = e.target.closest(".stone");
+        if (!stone || stone.disabled) return;
+        const { state, player } = minnie.getState();
+        const next = minnie.getNextState({
+          state,
+          player,
+          move: { pile: +stone.dataset.pile, take: +stone.dataset.take },
+        });
+        minnie.pushState(next.state, next.player);
+      });
+    </script>
+  </body>
+</html>

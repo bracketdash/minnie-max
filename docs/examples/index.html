@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MinnieMax examples</title>
+    <meta
+      name="description"
+      content="Small games built with MinnieMax, alone and with Playset. Each is one page with no build step."
+    />
+    <meta name="theme-color" content="#f8e6c9" />
+    <script>
+      {
+        let t;
+        try {
+          t = localStorage.getItem("minniemax-theme");
+        } catch (e) {}
+        document.documentElement.dataset.theme =
+          t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      }
+    </script>
+    <link rel="icon" href="../assets/logo.webp" />
+    <link rel="stylesheet" href="../assets/site.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="../index.html"
+          ><img src="../assets/logo.webp" width="36" height="36" alt="" />MinnieMax</a
+        >
+        <nav aria-label="Pages">
+          <a href="../guide.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="https://github.com/bracketdash/minnie-max">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap prose">
+      <h1>Examples</h1>
+      <p class="lede">
+        Small games built with MinnieMax. Each is one page with no build step: view its source to see how it's made.
+      </p>
+      <ul class="examples">
+        <li>
+          <a href="tic-tac-toe.html"
+            ><strong>Tic-Tac-Toe</strong>MinnieMax alone: the engine and its control bar on a plain page, with the best
+            move highlighted and every square labeled win, draw or lose.<span
+              >minnie-max.js + minnie-max-controls.js</span
+            ></a
+          >
+        </li>
+        <li>
+          <a href="connect-four.html"
+            ><strong>Four in a Row</strong>With Playset: the page is Playset's, and the control bar takes its colors,
+            light and dark. The winning lines come from Playset's utils.<span>Playset + both MinnieMax plugins</span></a
+          >
+        </li>
+        <li>
+          <a href="nim.html"
+            ><strong>Nim</strong>The engine with no control bar: Playset's own seats, switch and buttons run the game,
+            bound to it in a few lines.<span>Playset + the engine alone</span></a
+          >
+        </li>
+      </ul>
+    </main>
+
+    <footer class="wrap footer">
+      <p>
+        <a href="../index.html">MinnieMax</a> · <a href="https://github.com/bracketdash/minnie-max">GitHub</a> ·
+        <a href="https://github.com/bracketdash/minnie-max/releases">Releases</a> ·
+        <a href="https://bracketdash.github.io/playset/">Playset</a>
+      </p>
+    </footer>
+    <script src="../assets/theme.js"></script>
+  </body>
+</html>

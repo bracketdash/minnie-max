@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MinnieMax tests: the control bar</title>
+    <style>
+      #themed {
+        --minniemax-accent: rgb(200, 30, 60);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="log">Running…</div>
+    <minnie-max-controls id="bar"></minnie-max-controls>
+    <minnie-max-controls id="named" sides="Red, Blue" hide-highlight></minnie-max-controls>
+    <minnie-max-controls id="themed"></minnie-max-controls>
+    <div id="plain"></div>
+
+    <script src="../minnie-max.js"></script>
+    <script src="../minnie-max-controls.js"></script>
+    <script>
+      const results = { passed: 0, failed: 0, failures: [] };
+      const check = (name, ok, detail) => {
+        if (ok) results.passed++;
+        else {
+          results.failed++;
+          results.failures.push(name + (detail === undefined ? "" : " " + JSON.stringify(detail)));
+        }
+      };
+      const $ = (s) => document.querySelector(s);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (test, ms = 3000) => {
+        for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (test()) return true;
+        return test();
+      };
+      // Colors change over a moment; the checks want them at once.
+      const still = (el) =>
+        el.shadowRoot.appendChild(
+          Object.assign(document.createElement("style"), {
+            textContent: "*, *::before { transition: none !important; }",
+          }),
+        );
+      const throws = (fn, pattern) => {
+        try {
+          fn();
+          return false;
+        } catch (e) {
+          return pattern.test(e.message) || e.message;
+        }
+      };
+
+      // Nim: take 1, 2 or 3; whoever takes the last one wins.
+      const nim = {
+        initialState: 9,
+        getMoves: ({ state }) => [1, 2, 3].filter((n) => n <= state),
+        getNextState: ({ state, player, move }) => ({ state: state - move, player: player === 1 ? 2 : 1 }),
+        getStateScore: ({ state, player, lastPlayer }) => (state === 0 && lastPlayer === player ? 100 : 0),
+        isGameOver: ({ state }) => state === 0,
+      };
+      const game = (config) => new MinnieMax({ ...nim, minMoveTime: 0, ...config });
+      const parts = (el) => {
+        const root = el.shadowRoot;
+        const side = (player, id) => root.querySelector(`.player[data-player="${player}"] [data-side="${id}"]`);
+        return {
+          root,
+          side,
+          pressed: (player) =>
+            root.querySelector(`.player[data-player="${player}"] [aria-pressed="true"]`)?.dataset.side,
+          orb: (player) => root.querySelector(`.player[data-player="${player}"] .thinking-orb`),
+          players: root.querySelector(".players"),
+          highlight: root.querySelector(".highlight input"),
+          undo: root.querySelector(".undo"),
+          reset: root.querySelector(".reset"),
+        };
+      };
+
+      async function run() {
+        try {
+          const pkg = await (await fetch("../package.json")).json();
+          check("the controls file has the package's version", MinnieMax.version === pkg.version);
+          check("<minnie-max-controls> is defined", customElements.get("minnie-max-controls") === MinnieMaxControls);
+
+          // ---------- before a game ----------
+          const bar = $("#bar");
+          const b = parts(bar);
+          check("it draws in a shadow root", !!b.root && bar.childElementCount === 0);
+          check(
+            "with no game, nothing can be pressed",
+            [...b.root.querySelectorAll("button, input")].every((x) => x.disabled),
+          );
+          check("and no engine", bar.engine === null);
+
+          // ---------- following a game ----------
+          const minnie = game({ el: bar, p2: "low" });
+          check("new MinnieMax({ el }) connects it", bar.engine === minnie);
+          check("each row shows who plays", b.pressed(1) === "manual" && b.pressed(2) === "low", [
+            b.pressed(1),
+            b.pressed(2),
+          ]);
+          check(
+            "every control is a real button or input, enabled",
+            [...b.root.querySelectorAll(".choices button")].every((x) => !x.disabled) && !b.reset.disabled,
+          );
+          check(
+            "each row is a named group",
+            b.root.querySelector('.player[data-player="1"]').getAttribute("aria-label") ===
+              "P1, player 1, who moves first",
+          );
+          check("Undo Move waits for a move", b.undo.disabled);
+
+          b.side(2, "manual").click();
+          check("tapping a choice sets the player", minnie.p2 === "manual" && b.pressed(2) === "manual");
+          minnie.p1 = "high";
+          check("setting it from code shows in the bar", b.pressed(1) === "high");
+          minnie.p1 = "manual";
+
+          minnie.pushState(8, 2);
+          check("after a move, Undo Move is ready", !b.undo.disabled);
+          b.undo.click();
+          check("Undo Move goes back", minnie.getState().state === 9 && b.undo.disabled);
+          minnie.pushState(7, 2);
+          b.reset.click();
+          check("New Game starts again", minnie.history.length === 1 && minnie.getState().state === 9);
+
+          check("the checkbox shows highlight", b.highlight.checked === true);
+          b.highlight.click();
+          check("unticking it sets highlight", minnie.highlight === false && !minnie.shouldShowBestMove());
+          minnie.highlight = true;
+          check("and setting highlight ticks it", b.highlight.checked);
+
+          // ---------- thinking ----------
+          const search = minnie.getScoredMoves();
+          check(
+            "the orb of the player being thought for glows",
+            b.orb(1).classList.contains("active") && !b.orb(2).classList.contains("active"),
+          );
+          check("and the bar is busy", bar.getAttribute("aria-busy") === "true");
+          await search;
+          check(
+            "until the search is done",
+            !b.orb(1).classList.contains("active") && bar.getAttribute("aria-busy") === "false",
+          );
+
+          // ---------- playing itself ----------
+          b.side(1, "low").click();
+          b.side(2, "low").click();
+          check("with MinnieMax on both sides, the checkbox is grayed out", b.highlight.disabled);
+          check(
+            "the game plays itself to the end",
+            await until(() => minnie.isGameOver({ state: minnie.getState().state })),
+            minnie.history.length,
+          );
+          check("and there's no turn to undo to", b.undo.disabled);
+          b.side(1, "manual").click();
+          b.side(2, "manual").click();
+          check("back on Manual, the checkbox is live again", !b.highlight.disabled);
+
+          // ---------- options ----------
+          check("the rows show by default", !b.players.hidden);
+          bar.setAttribute("hide-players", "");
+          check("hide-players leaves out the rows", b.players.hidden && getComputedStyle(b.players).display === "none");
+          bar.removeAttribute("hide-players");
+          check("and they come back", !b.players.hidden);
+          const quiet = game({ playAs: false });
+          bar.engine = quiet;
+          check("engine can be set to another game", bar.engine === quiet);
+          check("a game with playAs: false hides the rows too", parts(bar).players.hidden);
+          quiet.pushState(5, 2);
+          check("the bar follows the new game", !parts(bar).undo.disabled);
+          minnie.pushState(1, 2);
+          parts(bar).undo.click();
+          check("and no longer the old one", quiet.getState().state === 9 && minnie.getState().state === 1);
+          bar.engine = null;
+          check("engine = null disconnects it", bar.engine === null && parts(bar).reset.disabled);
+          check(
+            "engine must be a MinnieMax",
+            throws(() => (bar.engine = {}), /engine must be a MinnieMax, or null/) === true,
+          );
+
+          const named = $("#named");
+          const n = parts(named);
+          const who = () => [...named.shadowRoot.querySelectorAll(".who")].map((x) => x.textContent);
+          check("sides names the players", who().join() === "Red,Blue", who());
+          check(
+            "in the rows' names too",
+            named.shadowRoot.querySelector('.player[data-player="2"]').getAttribute("aria-label") === "Blue, player 2",
+          );
+          check("hide-highlight leaves out the checkbox", n.root.querySelector(".highlight").hidden);
+          const red = game({ el: named, p1: "medium", p2: "manual", initialState: 0 });
+          named.labels = { newGame: "Start over", medium: "Medium", p2: "<b>Blue</b>" };
+          const l = parts(named);
+          check(
+            "labels changes the words",
+            l.reset.textContent === "Start over" && l.side(1, "medium").textContent === "Medium",
+          );
+          check("as text, never markup", who()[1] === "<b>Blue</b>" && !named.shadowRoot.querySelector("b"));
+          check("and keeps the game showing", l.pressed(1) === "medium" && named.engine === red);
+          check("labels reads back whole", named.labels.undo === "Undo Move" && named.labels.p1 === "Red");
+          named.setAttribute("sides", "Black,White");
+          check("changing sides redraws", who()[0] === "Black");
+
+          // ---------- a bar in a plain element ----------
+          const plain = $("#plain");
+          const first = game({ el: plain, p1: "manual" });
+          const p = parts(plain);
+          check(
+            "any element gets the bar in a shadow root",
+            !!plain.shadowRoot && !!p.reset && !!p.side(1, "low") && !!p.highlight,
+          );
+          first.pushState(8, 2);
+          check("it follows its game", !p.undo.disabled);
+          const second = game({ el: plain });
+          check("a new game in the same element takes the bar over", parts(plain).undo.disabled);
+          parts(plain).side(2, "high").click();
+          check("and the old game is let go", second.p2 === "high" && first.p2 === "manual");
+          second.p2 = "manual";
+          check(
+            "el must be an element",
+            throws(() => game({ el: "#plain" }), /el must be an element on the page/) === true,
+          );
+
+          // ---------- saved choices ----------
+          localStorage.removeItem("mm-test");
+          localStorage.setItem("mm-test-p2", '"high"');
+          localStorage.setItem("mm-test-highlight", "false");
+          const saved = game({ el: bar, localStorageKey: "mm-test", initialState: 0 });
+          check(
+            "saved choices show when the bar opens",
+            parts(bar).pressed(2) === "high" && !parts(bar).highlight.checked,
+          );
+          parts(bar).side(2, "manual").click();
+          check("and a choice made in the bar is saved", localStorage.getItem("mm-test-p2") === '"manual"');
+          for (const key of ["mm-test", "mm-test-p1", "mm-test-p2", "mm-test-highlight"]) localStorage.removeItem(key);
+
+          // ---------- looks ----------
+          const themed = $("#themed");
+          const t = game({ el: themed });
+          still(themed);
+          still(bar);
+          const thinking = t.getScoredMoves();
+          const orb = parts(themed).orb(1);
+          check(
+            "--minniemax-accent colors the glowing orb",
+            getComputedStyle(orb).backgroundColor === "rgb(200, 30, 60)",
+            getComputedStyle(orb).backgroundColor,
+          );
+          await thinking;
+          const own = getComputedStyle(parts(bar).reset);
+          check(
+            "with nothing set, it has colors of its own",
+            own.backgroundColor === "rgb(255, 255, 255)" && own.color === "rgb(47, 59, 72)",
+            [own.backgroundColor, own.color],
+          );
+          document.documentElement.style.colorScheme = "dark";
+          const night = getComputedStyle(parts(bar).reset);
+          check("and dark ones on a dark page", night.backgroundColor === "rgb(22, 28, 34)", night.backgroundColor);
+          document.documentElement.style.colorScheme = "";
+          check(
+            "it fits a phone",
+            bar.getBoundingClientRect().width <= innerWidth &&
+              bar.shadowRoot.querySelector(".players").scrollWidth <= innerWidth,
+          );
+          check(
+            "its parts can be styled from outside",
+            !!bar.shadowRoot.querySelector('[part~="button"]') && !!bar.shadowRoot.querySelector('[part~="orb"]'),
+          );
+          themed.hidden = true;
+          check("hidden hides it", getComputedStyle(themed).display === "none");
+        } catch (e) {
+          check("no errors", false, String(e && e.stack));
+        }
+        document.getElementById("log").textContent =
+          `${results.passed} passed, ${results.failed} failed\n` + results.failures.join("\n");
+        window.testResults = results;
+      }
+      run();
+    </script>
+  </body>
+</html>

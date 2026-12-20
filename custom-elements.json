@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "1.0.0",
+  "readme": "",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "minnie-max-controls.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "The control bar for a MinnieMax game: who plays each side, \"Highlight best move\", New Game and\nUndo Move.",
+          "name": "MinnieMaxControls",
+          "cssProperties": [
+            {
+              "description": "The thinking orb, the focus ring and the checkbox.",
+              "name": "--minniemax-accent"
+            },
+            {
+              "description": "The chosen choice's text.",
+              "name": "--minniemax-ink"
+            },
+            {
+              "description": "Names, buttons and the checkbox's label.",
+              "name": "--minniemax-text"
+            },
+            {
+              "description": "The other choices' text and the \"AI\" label.",
+              "name": "--minniemax-muted"
+            },
+            {
+              "description": "Outlines.",
+              "name": "--minniemax-line-strong"
+            },
+            {
+              "description": "Buttons and the chosen choice.",
+              "name": "--minniemax-surface"
+            },
+            {
+              "description": "A button under the pointer.",
+              "name": "--minniemax-surface-2"
+            },
+            {
+              "description": "The track behind the choices, and a resting orb.",
+              "name": "--minniemax-surface-3"
+            },
+            {
+              "description": "Corners.",
+              "name": "--minniemax-radius"
+            }
+          ],
+          "cssParts": [
+            {
+              "description": "Both players' rows.",
+              "name": "players"
+            },
+            {
+              "description": "One player's row.",
+              "name": "player"
+            },
+            {
+              "description": "Each choice in a row: Manual, Low, Mid and High.",
+              "name": "choice"
+            },
+            {
+              "description": "The Manual choice.",
+              "name": "manual"
+            },
+            {
+              "description": "The \"AI\" label over Low, Mid and High.",
+              "name": "ai-label"
+            },
+            {
+              "description": "A row's thinking orb.",
+              "name": "orb"
+            },
+            {
+              "description": "The \"Highlight best move\" checkbox and its label.",
+              "name": "highlight"
+            },
+            {
+              "description": "New Game and Undo Move.",
+              "name": "button"
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "engine",
+              "description": "The MinnieMax this bar controls. `new MinnieMax({ el: thisElement })` sets it; set it\nyourself to point the bar at another game, or to null to disconnect it.",
+              "type": {
+                "text": "object | null"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "labels",
+              "description": "The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight,\nnewGame and undo; the rest keep their defaults.",
+              "type": {
+                "text": "Record<string, string>"
+              }
+            }
+          ],
+          "attributes": [
+            {
+              "name": "sides",
+              "type": {
+                "text": "string"
+              },
+              "description": "The two players' names, separated by a comma, in place of \"P1,P2\"."
+            },
+            {
+              "name": "hide-players",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Leaves out the rows that choose who plays each side."
+            },
+            {
+              "name": "hide-highlight",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Leaves out the \"Highlight best move\" checkbox."
+            }
+          ],
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "tagName": "minnie-max-controls",
+          "customElement": true,
+          "summary": "The control bar for a MinnieMax game."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "minnie-max-controls",
+          "declaration": {
+            "name": "MinnieMaxControls",
+            "module": "minnie-max-controls.js"
+          }
+        }
+      ]
+    }
+  ]
+}

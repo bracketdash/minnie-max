@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" data-ps-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <title>MinnieMax tests: with Playset</title>
+    <link rel="stylesheet" href="../node_modules/playset/playset.css" />
+    <style>
+      :root {
+        --ps-accent: rgb(10, 120, 90);
+      }
+    </style>
+    <!-- MinnieMax loads before Playset here, the awkward order: its plugins queue themselves. -->
+    <script src="../minnie-max.js"></script>
+    <script src="../minnie-max-controls.js"></script>
+    <script src="../node_modules/playset/playset.js"></script>
+  </head>
+  <body>
+    <div id="log">Running…</div>
+    <minnie-max-controls id="bar"></minnie-max-controls>
+    <ps-seats id="seats" sides="Red,Blue"></ps-seats>
+    <script>
+      const results = { passed: 0, failed: 0, failures: [] };
+      const check = (name, ok, detail) => {
+        if (ok) results.passed++;
+        else {
+          results.failed++;
+          results.failures.push("playset: " + name + (detail === undefined ? "" : " " + JSON.stringify(detail)));
+        }
+      };
+      const $ = (s) => document.querySelector(s);
+      const nim = {
+        initialState: 9,
+        getMoves: ({ state }) => [1, 2, 3].filter((n) => n <= state),
+        getNextState: ({ state, player, move }) => ({ state: state - move, player: player === 1 ? 2 : 1 }),
+        getStateScore: ({ state, player, lastPlayer }) => (state === 0 && lastPlayer === player ? 100 : 0),
+        isGameOver: ({ state }) => state === 0,
+      };
+
+      document.addEventListener("DOMContentLoaded", async () => {
+        try {
+          check(
+            "both are Playset plugins",
+            Playset.has("minniemax") && Playset.has("minniemax-controls"),
+            Object.keys(Playset.plugins),
+          );
+          check(
+            "with MinnieMax's version",
+            Playset.plugins.minniemax.version === MinnieMax.version &&
+              Playset.plugins["minniemax-controls"].version === MinnieMax.version,
+          );
+          check("Playset.MinnieMax is MinnieMax", Playset.MinnieMax === MinnieMax);
+          check(
+            "Playset.MinnieMaxControls is the element",
+            Playset.MinnieMaxControls === customElements.get("minnie-max-controls"),
+          );
+          check(
+            "Playset's own parts are untouched",
+            typeof Playset.choice === "function" && typeof Playset.use === "function",
+          );
+
+          // The bar takes Playset's colors.
+          const minnie = new Playset.MinnieMax({ ...nim, el: $("#bar"), minMoveTime: 0 });
+          const root = $("#bar").shadowRoot;
+          root.appendChild(
+            Object.assign(document.createElement("style"), {
+              textContent: "*, *::before { transition: none !important; }",
+            }),
+          );
+          const search = minnie.getScoredMoves();
+          const orb = getComputedStyle(root.querySelector('.player[data-player="1"] .thinking-orb')).backgroundColor;
+          check("the bar uses Playset's accent", orb === "rgb(10, 120, 90)", orb);
+          await search;
+          const button = () => getComputedStyle(root.querySelector(".reset")).backgroundColor;
+          const light = button();
+          Playset.theme.set("dark");
+          check(
+            "and follows Playset's dark theme",
+            button() !== light &&
+              button() ===
+                getComputedStyle(document.documentElement)
+                  .getPropertyValue("--ps-surface")
+                  .trim()
+                  .replace(/^#161c22$/, "rgb(22, 28, 34)"),
+            [light, button()],
+          );
+          Playset.theme.set("light");
+
+          // Playset's seats in place of the bar's rows.
+          const seats = $("#seats");
+          const game = new MinnieMax({ ...nim, p2: "medium", minMoveTime: 0, initialState: 0 });
+          const unbind = MinnieMax.bindSeats(game, seats);
+          check("bindSeats shows who plays each side", seats.value.join() === "manual,medium", seats.value);
+          seats.querySelector('[data-side="0"][data-id="low"]').click();
+          check("picking a seat sets the player", game.p1 === "low" && seats.value.join() === "low,medium");
+          game.p1 = "manual";
+          check("and setting the player moves the seat", seats.value.join() === "manual,medium");
+          game.initialState = 9;
+          game.p2 = "manual";
+          game.newGame();
+          const thinking = game.getScoredMoves();
+          const orbs = () =>
+            [...seats.querySelectorAll(".ps-orb")].map(
+              (o) =>
+                o.classList.contains("is-thinking") ||
+                o.classList.contains("is-busy") ||
+                o.classList.contains("is-active"),
+            );
+          const lit = orbs();
+          await thinking;
+          check("the mover's orb turns while MinnieMax thinks", lit[0] === true && lit[1] === false && !orbs()[0], [
+            lit,
+            orbs(),
+          ]);
+          unbind();
+          game.p1 = "high";
+          check("the function it returns disconnects them", seats.value.join() === "manual,manual");
+          game.p1 = "manual";
+          let message = "";
+          try {
+            MinnieMax.bindSeats(game, document.body);
+          } catch (e) {
+            message = e.message;
+          }
+          check("bindSeats needs a <ps-seats>", /must be a <ps-seats> element/.test(message), message);
+        } catch (e) {
+          check("no errors", false, String(e && e.stack));
+        }
+        document.getElementById("log").textContent =
+          `${results.passed} passed, ${results.failed} failed\n` + results.failures.join("\n");
+        window.testResults = results;
+      });
+    </script>
+  </body>
+</html>

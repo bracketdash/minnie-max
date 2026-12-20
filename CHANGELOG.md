@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to MinnieMax are written here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and MinnieMax uses [semantic versioning](https://semver.org/).
+
+Versions before 7.0.0 are described in the [GitHub releases](https://github.com/bracketdash/minnie-max/releases).
+
+## [Unreleased]
+
+### Changed
+
+- **MinnieMax is now two files.** `minnie-max.js` is the engine alone: it never touches the page, so it runs the same in a browser, in Node and in a worker. The control bar moved to `minnie-max-controls.js`. A page that passes `el` loads both, the engine first; without the second file, `el` throws an error that says so.
+- **The control bar's colors are `--minniemax-*` custom properties**, such as `--minniemax-accent` and `--minniemax-surface`, in place of `--hl-*`. With none set, the bar has its own light and dark colors, following the page's `color-scheme`.
+- The repo is laid out as a package: the site is in `docs/`, the tests in `tests/`. `demo.html` is now `docs/examples/tic-tac-toe.html`.
+
+### Added
+
+- **`<minnie-max-controls>`**, the control bar as a custom element. Pass it as `el` or set its `engine` property. It has `sides` (the players' names), `labels` (its words), `hide-players` and `hide-highlight`, and `::part()` names for styling. `el` still takes any other element, as before.
+- **Events on the engine.** `on("change", fn)` and `on("thinking", fn)`, with `off()`, so any number of parts of a page can follow a game.
+- **`isThinking(player)` and `canUndo()`**, for building your own controls.
+- **Playset plugins.** On a page with [Playset](https://bracketdash.github.io/playset/), the engine is the `minniemax` plugin (`Playset.MinnieMax`) and the control bar is `minniemax-controls` (`Playset.MinnieMaxControls`). The bar takes Playset's `--ps-*` colors, and `MinnieMax.bindSeats(minnie, seats)` ties a `<ps-seats>` element to a game. Playset stays optional.
+- **A package.** `package.json` with `minnie-max` and `minnie-max/controls` entry points, ES module wrappers, TypeScript definitions (`MinnieMax<State, Move>`), a custom elements manifest, and template typings for React, Vue and Svelte.
+- A guide and two more examples on the site: Four in a Row (with Playset) and Nim (the engine with Playset's controls).
+- An MIT license file.
+- Tooling: Prettier, browser tests for the control bar, axe checks on the docs, type checks, CI, a Pages build and release-it.
+
+### Removed
+
+- `logo.png`. The site's `docs/assets/logo.webp` is the logo.
+
+### Upgrading from 6
+
+1. Add `<script src="minnie-max-controls.js"></script>` after `minnie-max.js` on pages that pass `el`.
+2. Rename any `--hl-*` properties you set for the bar to `--minniemax-*`.
+
+Nothing else changes: the config, the methods, saved games and saved choices are the same.

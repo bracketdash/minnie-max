@@ -1,9 +1,18 @@
-/* The landing page: the Tic-Tac-Toe demo (the same game as demo.html, dressed for the site) and the copy buttons. */
+/* The home page: the Tic-Tac-Toe demo (the same game as examples/tic-tac-toe.html, dressed for the site) and the copy buttons. */
 
 /* ---------- the rules ---------- */
 
 // A state is the nine squares as a string: "x", "o" or "." for empty.
-const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
 const MARK = { 1: "x", 2: "o" };
 const WIN = 100;
 
@@ -51,7 +60,14 @@ function draw({ state, player }, thinking, playing) {
     square.textContent = mark === "." ? "" : mark.toUpperCase();
     square.className = mark === "o" ? "o" : "";
     square.disabled = mark !== "." || thinking;
-    square.setAttribute("aria-label", "Row " + (Math.floor(i / 3) + 1) + ", column " + ((i % 3) + 1) + (mark === "." ? ", empty" : ", " + mark.toUpperCase()));
+    square.setAttribute(
+      "aria-label",
+      "Row " +
+        (Math.floor(i / 3) + 1) +
+        ", column " +
+        ((i % 3) + 1) +
+        (mark === "." ? ", empty" : ", " + mark.toUpperCase()),
+    );
   });
   const won = winner(state);
   if (won) statusEl.textContent = won.toUpperCase() + " wins! Press New Game to play again.";
@@ -71,14 +87,17 @@ function advise(moves, player) {
     label.className = kind;
     label.textContent = kind;
     squares[move].appendChild(label);
-    squares[move].setAttribute("aria-label", squares[move].getAttribute("aria-label") + ", " + kind + (move === best ? ", suggested" : ""));
+    squares[move].setAttribute(
+      "aria-label",
+      squares[move].getAttribute("aria-label") + ", " + kind + (move === best ? ", suggested" : ""),
+    );
     if (move === best) squares[move].classList.add("best");
   }
 }
 
 const minnie = new MinnieMax({
   ...rules,
-  el: document.querySelector(".minniemax"),
+  el: document.querySelector("minnie-max-controls"),
   localStorageKey: "minniemax-site",
   // No depth to set: Tic-Tac-Toe is small enough to look to the end of the game within any effort's time, so every label is exact.
   onChange: ({ minnie }) => {
@@ -106,44 +125,3 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
     setTimeout(() => (button.textContent = "Copy"), 1600);
   });
 });
-
-/* ---------- the light / dark switch ---------- */
-
-// The line in <head> has already set data-theme. This adds the button at the top right of the
-// hero and keeps it in step with the device (until someone picks) and with other open tabs.
-(() => {
-  const KEY = "minniemax-theme";
-  const root = document.documentElement;
-  const device = matchMedia("(prefers-color-scheme: dark)");
-  const meta = document.querySelector('meta[name="theme-color"]');
-  const saved = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
-
-  // A moon (go dark) or a sun (go light), as on Hatchlings.
-  const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>';
-  const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/>'
-    + '<path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>';
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "theme-toggle";
-  document.querySelector(".hero").appendChild(button);
-
-  function set(theme) {
-    root.dataset.theme = theme;
-    const dark = theme === "dark";
-    button.innerHTML = dark ? SUN : MOON;
-    button.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
-    button.title = button.getAttribute("aria-label");
-    if (meta) meta.content = getComputedStyle(root).getPropertyValue("--cream").trim(); // the phone's browser bar matches the hero
-  }
-
-  button.addEventListener("click", () => {
-    const next = root.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem(KEY, next); } catch (e) { /* private mode: still switches this page */ }
-    set(next);
-  });
-  device.addEventListener("change", () => { if (!saved()) set(device.matches ? "dark" : "light"); });
-  window.addEventListener("storage", (e) => { if (e.key === KEY) set(e.newValue || (device.matches ? "dark" : "light")); });
-
-  set(root.dataset.theme === "dark" ? "dark" : "light");
-})();

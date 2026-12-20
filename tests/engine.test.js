@@ -1,13 +1,9 @@
-// Checks for MinnieMax. Run with: node test.js
-// (Hatchlings keeps the same file as tests/logic/minnie-max.test.js.)
+// Checks for the MinnieMax engine. Run with: node tests/engine.test.js
 "use strict";
-const fs = require("fs");
 const path = require("path");
 
-const here = ["minnie-max.js", "../minnie-max.js", "../../logic/minnie-max.js"]
-  .map((p) => path.join(__dirname, p))
-  .find((p) => fs.existsSync(p));
-const MinnieMax = require(here);
+const MinnieMax = require(path.join(__dirname, "..", "minnie-max.js"));
+const VERSION = require(path.join(__dirname, "..", "package.json")).version;
 
 let passed = 0;
 let failed = 0;
@@ -53,7 +49,8 @@ const nim = {
   getMoves: ({ state }) => [1, 2, 3].filter((n) => n <= state),
   getNextState: ({ state, player, move }) => ({ state: state - move, player: other(player) }),
   // The player who took the last one wins; sooner is better.
-  getStateScore: ({ state, player, movesRemaining, lastPlayer }) => (state === 0 && lastPlayer === player ? 100 + movesRemaining : 0),
+  getStateScore: ({ state, player, movesRemaining, lastPlayer }) =>
+    state === 0 && lastPlayer === player ? 100 + movesRemaining : 0,
   isGameOver: ({ state }) => state === 0,
 };
 const nimKey = { getStateKey: ({ state, player }) => state + ":" + player };
@@ -115,7 +112,7 @@ function fakeStorage() {
 }
 
 (async () => {
-  check("has a version", /^6\.\d+\.\d+$/.test(MinnieMax.version), MinnieMax.version);
+  eq("has the package's version", MinnieMax.version, VERSION);
 
   /* ---------- a trap: nine good replies and one disaster ---------- */
   const trap = {
@@ -142,8 +139,14 @@ function fakeStorage() {
     rb: { x: 0, y: -1 },
   };
   // L: O picks min(max(3,5), max(6,9)) = 5. R: O picks min(max(1,2), max(0,-1)) = 0.
-  eq("minimax three moves deep", pairs(await scored(treeGame(deep), "root", 1, 3)), [["L", 5], ["R", 0]]);
-  eq("and for player 2 (lower for X is better for O)", pairs(await scored(treeGame(deep), "l", 2, 2)), [["a", -5], ["b", -9]]);
+  eq("minimax three moves deep", pairs(await scored(treeGame(deep), "root", 1, 3)), [
+    ["L", 5],
+    ["R", 0],
+  ]);
+  eq("and for player 2 (lower for X is better for O)", pairs(await scored(treeGame(deep), "l", 2, 2)), [
+    ["a", -5],
+    ["b", -9],
+  ]);
 
   /* ---------- against a plain search, on 60 random games ---------- */
   const wrong = { minimax: [], memo: [] };
@@ -152,7 +155,8 @@ function fakeStorage() {
     const { getStateKey, ...noKey } = game;
     for (const depth of [1, 2, 3, 4, 5]) {
       const want = bruteScores(game, "", 1, depth);
-      const byMove = (moves) => game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
+      const byMove = (moves) =>
+        game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
       const label = seed + "@" + depth;
       if (JSON.stringify(byMove(await scored(noKey, "", 1, depth))) !== JSON.stringify(want)) wrong.minimax.push(label);
       if (JSON.stringify(byMove(await scored(game, "", 1, depth))) !== JSON.stringify(want)) wrong.memo.push(label);
@@ -174,8 +178,16 @@ function fakeStorage() {
     eq("Nim: takes the right amount from every pile up to 13, or knows it's lost" + label, bad, []);
   }
   eq("takes the whole pile when it can", (await scored(nim, 3, 1, 5))[0].move, 3);
-  eq("ties keep the order getMoves gave", (await scored(nim, 8, 1, 1)).map((m) => m.move), [1, 2, 3]);
-  eq("one move ahead just scores each move", (await scored(nim, 2, 1, 1)).map((m) => m.move), [2, 1]);
+  eq(
+    "ties keep the order getMoves gave",
+    (await scored(nim, 8, 1, 1)).map((m) => m.move),
+    [1, 2, 3],
+  );
+  eq(
+    "one move ahead just scores each move",
+    (await scored(nim, 2, 1, 1)).map((m) => m.move),
+    [2, 1],
+  );
 
   /* ---------- extra turns: who moves next comes from getNextState ---------- */
   const bonus = Object.assign({}, nim, {
@@ -198,8 +210,16 @@ function fakeStorage() {
   const hurried = await scored(slow, 30, 1, 12, { efforts: { medium: 150 } });
   const took = Date.now() - started;
   check("the effort's time stops the search in time", took < 600, took);
-  check("and keeps the deepest answer it finished", hurried.length === 3 && hurried[0].depth >= 2 && hurried[0].depth < 12, hurried);
-  check("every move has the same depth", hurried.every((m) => m.depth === hurried[0].depth), hurried);
+  check(
+    "and keeps the deepest answer it finished",
+    hurried.length === 3 && hurried[0].depth >= 2 && hurried[0].depth < 12,
+    hurried,
+  );
+  check(
+    "every move has the same depth",
+    hurried.every((m) => m.depth === hurried[0].depth),
+    hurried,
+  );
   const tiny = await scored(slow, 30, 1, 6, { efforts: { medium: 1 } });
   check("it always looks at least one move ahead", tiny.length === 3 && tiny[0].depth === 1, tiny);
   eq("it stops once every line has ended, with time to spare", (await scored(nim, 3, 1, Infinity))[0].depth, 3);
@@ -209,7 +229,14 @@ function fakeStorage() {
   low.effort = "high";
   const highDepth = (await low.getScoredMoves(30, 1))[0].depth;
   check("High looks further ahead than Low", highDepth > lowDepth, [lowDepth, highDepth]);
-  eq("the efforts' times, and the config's on top", [MinnieMax.efforts, low.efforts], [{ low: 450, medium: 900, high: 4600 }, { low: 40, medium: 900, high: 400 }]);
+  eq(
+    "the efforts' times, and the config's on top",
+    [MinnieMax.efforts, low.efforts],
+    [
+      { low: 450, medium: 900, high: 4600 },
+      { low: 40, medium: 900, high: 400 },
+    ],
+  );
   // The page gets a turn between passes: a timer set during a long search runs before it's done.
   const busy = engine(slow, { initialState: 30, efforts: { medium: 200 } });
   let ticked = 0;
@@ -235,9 +262,12 @@ function fakeStorage() {
     const { getStateKey, ...noKey } = game;
     for (const depth of [1, 3, 5]) {
       const want = bruteScores(game, "", 1, depth);
-      const byMove = (moves) => game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
-      if (JSON.stringify(byMove(await scored(noKey, "", 1, depth))) !== JSON.stringify(want)) choppy.minimax.push(seed + "@" + depth);
-      if (JSON.stringify(byMove(await scored(game, "", 1, depth))) !== JSON.stringify(want)) choppy.memo.push(seed + "@" + depth);
+      const byMove = (moves) =>
+        game.getMoves({ state: "", player: 1 }).map((m) => moves.find((x) => x.move === m).score);
+      if (JSON.stringify(byMove(await scored(noKey, "", 1, depth))) !== JSON.stringify(want))
+        choppy.minimax.push(seed + "@" + depth);
+      if (JSON.stringify(byMove(await scored(game, "", 1, depth))) !== JSON.stringify(want))
+        choppy.memo.push(seed + "@" + depth);
     }
   }
   MinnieMax.sliceTime = sliceTime;
@@ -274,7 +304,11 @@ function fakeStorage() {
   const stopWatching = watchGaps();
   const firstPass = await engine(wide, { initialState: 0, efforts: { medium: 400 } }).getScoredMoves(0, 1);
   const gap = stopWatching();
-  check("the first pass gets its answer, however long it takes", firstPass.length === 300 && firstPass[0].depth >= 1, firstPass.length);
+  check(
+    "the first pass gets its answer, however long it takes",
+    firstPass.length === 300 && firstPass[0].depth >= 1,
+    firstPass.length,
+  );
   check("and the page gets a turn every few ms all the while, not only between passes", gap < 50, gap);
 
   // A change in the middle of the first pass: the answer is null, at the next turn, and the work stops.
@@ -287,7 +321,11 @@ function fakeStorage() {
   const playedThen = played;
   await new Promise((done) => setTimeout(done, 60));
   eq("and it looks at no more positions", played, playedThen);
-  eq("Medium unless told otherwise; timeLimit is the effort's time", [engine(nim).effort, engine(nim).timeLimit, low.timeLimit], ["medium", 900, 400]);
+  eq(
+    "Medium unless told otherwise; timeLimit is the effort's time",
+    [engine(nim).effort, engine(nim).timeLimit, low.timeLimit],
+    ["medium", 900, 400],
+  );
 
   /* ---------- the edges ---------- */
   eq("no moves, nothing to score", await scored(nim, 0, 1, 3), []);
@@ -305,30 +343,72 @@ function fakeStorage() {
     },
   });
   await scored(spy, 2, 1, 1);
-  check("the scorer gets lastPlayer, and currPlayer (its version 3 name)", calledWith.lastPlayer === 1 && calledWith.currPlayer === 1 && calledWith.minnie instanceof MinnieMax, Object.keys(calledWith));
+  check(
+    "the scorer gets lastPlayer, and currPlayer (its version 3 name)",
+    calledWith.lastPlayer === 1 && calledWith.currPlayer === 1 && calledWith.minnie instanceof MinnieMax,
+    Object.keys(calledWith),
+  );
   const quarto = Object.assign({}, nim, { getStateScore: ({ player, currPlayer }) => (player === currPlayer ? 1 : 0) });
   eq("a version 3 scorer that reads currPlayer still works", (await scored(quarto, 5, 1, 1))[0].score, 1);
 
   /* ---------- mistakes get clear messages ---------- */
-  await rejects("getMoves is required", () => new MinnieMax({ getNextState() {}, getStateScore() {} }), /getMoves must be a function/);
-  await rejects("effort must be low, medium or high", () => engine(nim, { effort: "max" }), /effort must be "low", "medium" or "high"/);
-  await rejects("and when it's set", () => { engine(nim).effort = 3; }, /effort must be "low", "medium" or "high"/);
-  await rejects("efforts can only set the three", () => engine(nim, { efforts: { extreme: 9000 } }), /efforts can set "low", "medium" and "high"/);
-  await rejects("each a time more than 0", () => engine(nim, { efforts: { low: 0 } }), /efforts.low must be a number of milliseconds/);
-  await rejects("maxMovesAhead must be a whole number, 1 or more", () => engine(nim, { maxMovesAhead: 2.5 }), /maxMovesAhead must be a whole number/);
+  await rejects(
+    "getMoves is required",
+    () => new MinnieMax({ getNextState() {}, getStateScore() {} }),
+    /getMoves must be a function/,
+  );
+  await rejects(
+    "effort must be low, medium or high",
+    () => engine(nim, { effort: "max" }),
+    /effort must be "low", "medium" or "high"/,
+  );
+  await rejects(
+    "and when it's set",
+    () => {
+      engine(nim).effort = 3;
+    },
+    /effort must be "low", "medium" or "high"/,
+  );
+  await rejects(
+    "efforts can only set the three",
+    () => engine(nim, { efforts: { extreme: 9000 } }),
+    /efforts can set "low", "medium" and "high"/,
+  );
+  await rejects(
+    "each a time more than 0",
+    () => engine(nim, { efforts: { low: 0 } }),
+    /efforts.low must be a number of milliseconds/,
+  );
+  await rejects(
+    "maxMovesAhead must be a whole number, 1 or more",
+    () => engine(nim, { maxMovesAhead: 2.5 }),
+    /maxMovesAhead must be a whole number/,
+  );
   await rejects("player must be 1 or 2", engine(nim).getScoredMoves(5, 0), /player must be 1 or 2/);
-  await rejects("pushState checks the player too", () => engine(nim, { initialState: 5 }).pushState(4, "2"), /player must be 1 or 2/);
+  await rejects(
+    "pushState checks the player too",
+    () => engine(nim, { initialState: 5 }).pushState(4, "2"),
+    /player must be 1 or 2/,
+  );
   const broken = Object.assign({}, nim, {
     getMoves: ({ state }) => {
       if (state < 5) throw new Error("bad rule");
       return [1];
     },
   });
-  await rejects("an error in the rules rejects the promise (rather than leaving it waiting)", engine(broken).getScoredMoves(6, 1), /bad rule/);
+  await rejects(
+    "an error in the rules rejects the promise (rather than leaving it waiting)",
+    engine(broken).getScoredMoves(6, 1),
+    /bad rule/,
+  );
 
   /* ---------- the game history ---------- */
   const seen = [];
-  const game = engine(nim, { initialState: 10, ...exactly(3), onChange: ({ minnie }) => seen.push(minnie.getState().state) });
+  const game = engine(nim, {
+    initialState: 10,
+    ...exactly(3),
+    onChange: ({ minnie }) => seen.push(minnie.getState().state),
+  });
   eq("onChange fires once at the start, to draw the first board", seen, [10]);
   eq("getState is the first step", game.getState(), { state: 10, player: 1 });
   game.pushState(7, 2);
@@ -363,21 +443,54 @@ function fakeStorage() {
   live.effort = "low";
   eq("changing the effort skips it too", await again, null);
   const both = await Promise.all([live.getScoredMoves(8, 2), live.getScoredMoves(5, 1)]);
-  check("two requests at once both get answers", both.every((moves) => Array.isArray(moves) && moves.length === 3), both);
+  check(
+    "two requests at once both get answers",
+    both.every((moves) => Array.isArray(moves) && moves.length === 3),
+    both,
+  );
 
   /* ---------- saving ---------- */
   global.localStorage = fakeStorage();
   const saving = engine(nim, { initialState: 12, localStorageKey: "nim" });
   saving.pushState(9, 2);
-  eq("each change is saved", JSON.parse(localStorage.getItem("nim")), [{ state: 12, player: 1 }, { state: 9, player: 2 }]);
-  eq("and loaded next time", engine(nim, { initialState: 12, localStorageKey: "nim" }).getState(), { state: 9, player: 2 });
+  eq("each change is saved", JSON.parse(localStorage.getItem("nim")), [
+    { state: 12, player: 1 },
+    { state: 9, player: 2 },
+  ]);
+  eq("and loaded next time", engine(nim, { initialState: 12, localStorageKey: "nim" }).getState(), {
+    state: 9,
+    player: 2,
+  });
   localStorage.setItem("nim", "{not json");
-  eq("a save that isn't JSON: a new game", engine(nim, { initialState: 12, localStorageKey: "nim" }).history, [{ state: 12, player: 1 }]);
+  eq("a save that isn't JSON: a new game", engine(nim, { initialState: 12, localStorageKey: "nim" }).history, [
+    { state: 12, player: 1 },
+  ]);
   localStorage.setItem("nim", JSON.stringify({ state: 3 }));
-  eq("a save that isn't a list: a new game", engine(nim, { initialState: 12, localStorageKey: "nim" }).history.length, 1);
-  localStorage.setItem("nim", JSON.stringify([{ state: 12, player: 1 }, null, { state: 8, player: 3 }, { player: 2 }, { state: 11, player: 2 }]));
-  eq("steps without a state or a player 1 or 2 are dropped", engine(nim, { initialState: 12, localStorageKey: "nim" }).history, [{ state: 12, player: 1 }, { state: 11, player: 2 }]);
-  localStorage.setItem("nim", JSON.stringify([{ state: 12, player: 1 }, { state: -4, player: 2 }, { state: "x", player: 1 }]));
+  eq(
+    "a save that isn't a list: a new game",
+    engine(nim, { initialState: 12, localStorageKey: "nim" }).history.length,
+    1,
+  );
+  localStorage.setItem(
+    "nim",
+    JSON.stringify([{ state: 12, player: 1 }, null, { state: 8, player: 3 }, { player: 2 }, { state: 11, player: 2 }]),
+  );
+  eq(
+    "steps without a state or a player 1 or 2 are dropped",
+    engine(nim, { initialState: 12, localStorageKey: "nim" }).history,
+    [
+      { state: 12, player: 1 },
+      { state: 11, player: 2 },
+    ],
+  );
+  localStorage.setItem(
+    "nim",
+    JSON.stringify([
+      { state: 12, player: 1 },
+      { state: -4, player: 2 },
+      { state: "x", player: 1 },
+    ]),
+  );
   const validated = engine(nim, {
     initialState: 12,
     localStorageKey: "nim",
@@ -385,15 +498,30 @@ function fakeStorage() {
   });
   eq("isValidState drops the steps it says no to (or throws on)", validated.history, [{ state: 12, player: 1 }]);
   localStorage.setItem("nim", JSON.stringify([{ state: -1, player: 1 }]));
-  eq("and with nothing left, a new game", engine(nim, { initialState: 12, localStorageKey: "nim", isValidState: ({ state }) => state >= 0 }).history, [{ state: 12, player: 1 }]);
+  eq(
+    "and with nothing left, a new game",
+    engine(nim, { initialState: 12, localStorageKey: "nim", isValidState: ({ state }) => state >= 0 }).history,
+    [{ state: 12, player: 1 }],
+  );
   localStorage.items.clear();
   const full = engine(nim, { initialState: 100, localStorageKey: "nim" });
   localStorage.limit = 120;
   for (let pile = 99; pile > 80; pile--) full.pushState(pile, (pile % 2) + 1);
   const kept = JSON.parse(localStorage.getItem("nim"));
-  check("when storage is full, the oldest steps are left out of the save", kept.length > 1 && kept.length < 20 && kept[kept.length - 1].state === 81, kept);
+  check(
+    "when storage is full, the oldest steps are left out of the save",
+    kept.length > 1 && kept.length < 20 && kept[kept.length - 1].state === 81,
+    kept,
+  );
   eq("but the game keeps them all", full.history.length, 20);
-  global.localStorage = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
+  global.localStorage = {
+    getItem() {
+      throw new Error("denied");
+    },
+    setItem() {
+      throw new Error("denied");
+    },
+  };
   const denied = engine(nim, { initialState: 5, localStorageKey: "nim" });
   denied.pushState(4, 2);
   eq("with no storage at all, it plays on unsaved", denied.history.length, 2);
@@ -407,8 +535,16 @@ function fakeStorage() {
   };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   const changes = [];
-  const vs = engine(nim, { initialState: 6, ...exactly(4), onChange: ({ minnie }) => changes.push(minnie.getState().state) });
-  eq("both players are Manual at first: MinnieMax plays neither", [vs.p1, vs.p2, vs.aiPlayer, vs.isAi(1), vs.isAi(2), vs.isAiTurn()], ["manual", "manual", 0, false, false, false]);
+  const vs = engine(nim, {
+    initialState: 6,
+    ...exactly(4),
+    onChange: ({ minnie }) => changes.push(minnie.getState().state),
+  });
+  eq(
+    "both players are Manual at first: MinnieMax plays neither",
+    [vs.p1, vs.p2, vs.aiPlayer, vs.isAi(1), vs.isAi(2), vs.isAiTurn()],
+    ["manual", "manual", 0, false, false, false],
+  );
   vs.pushState(5, 2);
   await pause(30);
   eq("and then doesn't move by itself", vs.getState(), { state: 5, player: 2 });
@@ -421,18 +557,36 @@ function fakeStorage() {
   vs.pushState(2, 2);
   check("it answers each move", await until(() => vs.getState().state === 0), vs.history);
   eq("and stops once the game is over", [vs.getState(), vs.isAiTurn()], [{ state: 0, player: 1 }, false]);
-  eq("Undo goes back to the other player's last turn, taking back MinnieMax's reply too", [vs.undo(), vs.getState()], [true, { state: 4, player: 1 }]);
+  eq(
+    "Undo goes back to the other player's last turn, taking back MinnieMax's reply too",
+    [vs.undo(), vs.getState()],
+    [true, { state: 4, player: 1 }],
+  );
   eq("and again", [vs.undo(), vs.getState()], [true, { state: 6, player: 1 }]);
   eq("but not past the start", vs.undo(), false);
 
   const first = engine(nim, { initialState: 7, ...exactly(4), p1: "medium" });
-  check("p1 in the config: it moves first when it's its turn at the start", await until(() => first.getState().state === 4), first.history);
+  check(
+    "p1 in the config: it moves first when it's its turn at the start",
+    await until(() => first.getState().state === 4),
+    first.history,
+  );
   eq("Undo with nothing of the other player's to go back to does nothing", first.undo(), false);
 
   // Its search is over in a moment (4 moves ahead at most), and with minMoveTime 0 it plays as soon as it's done.
-  const patient = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: 60 }, minMoveTime: 0, p2: "medium" });
+  const patient = engine(nim, {
+    initialState: 9,
+    maxMovesAhead: 4,
+    efforts: { medium: 60 },
+    minMoveTime: 0,
+    p2: "medium",
+  });
   patient.pushState(6, 2);
-  check("minMoveTime 0: a search over in a moment is played at once", await until(() => patient.getState().player === 1), patient.history);
+  check(
+    "minMoveTime 0: a search over in a moment is played at once",
+    await until(() => patient.getState().player === 1),
+    patient.history,
+  );
   patient.pushState(6, 2);
   patient.replaceState(6, 1); // before its search has started
   await pause(90);
@@ -455,16 +609,29 @@ function fakeStorage() {
   };
   const extra = engine(greedy, { initialState: 7, ...exactly(3), p1: "medium" });
   check("with extra turns, it keeps moving until the turn passes", await until(() => !extra.isAiTurn()), extra.history);
-  check("each of its moves is a step", extra.history.slice(0, -1).every((step) => step.player === 1), extra.history);
+  check(
+    "each of its moves is a step",
+    extra.history.slice(0, -1).every((step) => step.player === 1),
+    extra.history,
+  );
 
   // With no isGameOver, the game ends when the player to move has no moves: then it isn't MinnieMax's turn.
   const stuck = engine(noEnd, { initialState: 1, ...exactly(2), p2: "medium" });
   stuck.pushState(0, 2);
   eq("with no isGameOver, a player with no moves has no turn to take", stuck.isAiTurn(), false);
 
-  const deeper = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: Infinity, high: 5 }, p1: "medium" });
+  const deeper = engine(nim, {
+    initialState: 9,
+    maxMovesAhead: 4,
+    efforts: { medium: Infinity, high: 5 },
+    p1: "medium",
+  });
   deeper.p1 = "high";
-  check("changing its effort while it thinks: it starts again, and still moves", await until(() => deeper.getState().state === 8), deeper.history);
+  check(
+    "changing its effort while it thinks: it starts again, and still moves",
+    await until(() => deeper.getState().state === 8),
+    deeper.history,
+  );
 
   // Playing both sides: it plays the whole game against itself.
   const watched = engine(nim, { initialState: 10, ...exactly(4) });
@@ -473,23 +640,55 @@ function fakeStorage() {
   watched.p1 = "medium";
   watched.p2 = "medium";
   eq("both players on an effort: aiPlayer is 3", watched.aiPlayer, 3);
-  check("it plays both sides, to the end of the game", await until(() => watched.isGameOver({ state: watched.getState().state })), watched.history);
+  check(
+    "it plays both sides, to the end of the game",
+    await until(() => watched.isGameOver({ state: watched.getState().state })),
+    watched.history,
+  );
   check("moving for player 1 and player 2 in turn", turns.includes(1) && turns.includes(2), turns);
   eq("and stops when the game is over", watched.isAiTurn(), false);
-  eq("Undo does nothing while it plays both sides: it would only play the same move again", [watched.undo(), watched.history.length > 1], [false, true]);
+  eq(
+    "Undo does nothing while it plays both sides: it would only play the same move again",
+    [watched.undo(), watched.history.length > 1],
+    [false, true],
+  );
   watched.newGame();
   check("New Game: it starts playing again", await until(() => watched.history.length > 2), watched.history);
   watched.p2 = "manual";
   watched.newGame();
   await until(() => watched.history.length > 1);
   await pause(30);
-  eq("switching to one side from both: it waits for the other player again", [watched.history.length, watched.getState().player], [2, 2]);
+  eq(
+    "switching to one side from both: it waits for the other player again",
+    [watched.history.length, watched.getState().player],
+    [2, 2],
+  );
   eq("and Undo is back", watched.undo(), false);
 
-  await rejects("p1 and p2 must be manual, low, medium or high", () => { vs.p1 = "max"; }, /p1 must be "manual", "low", "medium" or "high"/);
-  await rejects("in the config too", () => engine(nim, { initialState: 3, p2: 2 }), /p2 must be "manual", "low", "medium" or "high"/);
-  await rejects("aiPlayer is read only since version 6", () => { vs.aiPlayer = 2; }, /aiPlayer is read only/);
-  await rejects("and an old config with aiPlayer says what to use instead", () => engine(nim, { initialState: 3, aiPlayer: 2 }), /Choose who plays each side with p1 and p2/);
+  await rejects(
+    "p1 and p2 must be manual, low, medium or high",
+    () => {
+      vs.p1 = "max";
+    },
+    /p1 must be "manual", "low", "medium" or "high"/,
+  );
+  await rejects(
+    "in the config too",
+    () => engine(nim, { initialState: 3, p2: 2 }),
+    /p2 must be "manual", "low", "medium" or "high"/,
+  );
+  await rejects(
+    "aiPlayer is read only since version 6",
+    () => {
+      vs.aiPlayer = 2;
+    },
+    /aiPlayer is read only/,
+  );
+  await rejects(
+    "and an old config with aiPlayer says what to use instead",
+    () => engine(nim, { initialState: 3, aiPlayer: 2 }),
+    /Choose who plays each side with p1 and p2/,
+  );
   await rejects("isAi checks the player", () => vs.isAi(3), /player must be 1 or 2/);
 
   // How long it takes over a move: until the search is done, but never less than minMoveTime, so its moves
@@ -499,12 +698,27 @@ function fakeStorage() {
   const asked = Date.now();
   quick.pushState(6, 2);
   await pause(150);
-  eq("a search done early: it still takes a third of a second over the move", quick.getState(), { state: 6, player: 2 });
-  check("then it moves, long before Medium's 3 seconds are up", await until(() => quick.getState().player === 1), quick.history);
+  eq("a search done early: it still takes a third of a second over the move", quick.getState(), {
+    state: 6,
+    player: 2,
+  });
+  check(
+    "then it moves, long before Medium's 3 seconds are up",
+    await until(() => quick.getState().player === 1),
+    quick.history,
+  );
   const moveTook = Date.now() - asked;
   check("so the move took about a third of a second", moveTook >= 320 && moveTook < 2000, moveTook);
-  await rejects("minMoveTime must be a number of milliseconds, 0 or more", () => engine(nim, { minMoveTime: -1 }), /minMoveTime must be a number of milliseconds/);
-  eq("the P1 and P2 rows are there unless the config says playAs: false", [engine(nim).playAs, engine(nim, { playAs: false }).playAs], [true, false]);
+  await rejects(
+    "minMoveTime must be a number of milliseconds, 0 or more",
+    () => engine(nim, { minMoveTime: -1 }),
+    /minMoveTime must be a number of milliseconds/,
+  );
+  eq(
+    "the P1 and P2 rows are there unless the config says playAs: false",
+    [engine(nim).playAs, engine(nim, { playAs: false }).playAs],
+    [true, false],
+  );
 
   // Each player has an effort of their own: how long it may think follows whose turn it is. A game with
   // no end, where each position takes a millisecond, uses all of it, so the efforts show.
@@ -518,23 +732,49 @@ function fakeStorage() {
     getStateScore: () => 0,
     isGameOver: () => false,
   };
-  const uneven = engine(endless, { initialState: 0, efforts: { low: 20, high: 300 }, effort: "medium", p1: "low", p2: "high" });
-  eq("getTimeLimit is each player's own effort's time", [uneven.getTimeLimit(1), uneven.getTimeLimit(2), uneven.timeLimit], [20, 300, 900]);
+  const uneven = engine(endless, {
+    initialState: 0,
+    efforts: { low: 20, high: 300 },
+    effort: "medium",
+    p1: "low",
+    p2: "high",
+  });
+  eq(
+    "getTimeLimit is each player's own effort's time",
+    [uneven.getTimeLimit(1), uneven.getTimeLimit(2), uneven.timeLimit],
+    [20, 300, 900],
+  );
   check("P1 at Low moves quickly", await until(() => uneven.history.length === 2), uneven.history);
   await pause(60);
-  eq("while P2 at High is still thinking over its reply: a search with more to see takes its effort's time", [uneven.history.length, uneven.getState().player], [2, 2]);
+  eq(
+    "while P2 at High is still thinking over its reply: a search with more to see takes its effort's time",
+    [uneven.history.length, uneven.getState().player],
+    [2, 2],
+  );
   uneven.effort = "low";
-  check("changing the effort for suggestions doesn't stop it moving", await until(() => uneven.history.length >= 3), uneven.history);
+  check(
+    "changing the effort for suggestions doesn't stop it moving",
+    await until(() => uneven.history.length >= 3),
+    uneven.history,
+  );
   uneven.p2 = "manual";
   eq("for a player on Manual, a search thinks for the effort's time (a suggestion)", uneven.getTimeLimit(2), 20);
   uneven.p1 = "manual";
   const suggestion = await uneven.getScoredMoves();
-  eq("and both players on Manual: suggestions, and no moves of its own", [suggestion.length > 0, uneven.isAiTurn(), uneven.aiPlayer], [true, false, 0]);
+  eq(
+    "and both players on Manual: suggestions, and no moves of its own",
+    [suggestion.length > 0, uneven.isAiTurn(), uneven.aiPlayer],
+    [true, false, 0],
+  );
 
   global.localStorage = fakeStorage();
   const saved = engine(nim, { initialState: 12, localStorageKey: "nim" });
   saved.p2 = "high";
-  eq("the choices are saved beside the game", [localStorage.getItem("nim-p1"), localStorage.getItem("nim-p2")], ['"manual"', '"high"']);
+  eq(
+    "the choices are saved beside the game",
+    [localStorage.getItem("nim-p1"), localStorage.getItem("nim-p2")],
+    ['"manual"', '"high"'],
+  );
   const reloaded = engine(nim, { initialState: 12, localStorageKey: "nim", p1: "low", p2: "low" });
   eq("and loaded next time, over the config's", [reloaded.p1, reloaded.p2], ["manual", "high"]);
   localStorage.setItem("nim-p2", '"extreme"');
@@ -545,7 +785,11 @@ function fakeStorage() {
   const sides = engine(nim, { initialState: 12, localStorageKey: "nim" });
   eq("playing both sides is saved too", [sides.p1, sides.p2, sides.aiPlayer], ["low", "high", 3]);
   sides.effort = "high";
-  eq("the effort for suggestions isn't saved: it's the config's", engine(nim, { initialState: 12, localStorageKey: "nim", effort: "low" }).effort, "low");
+  eq(
+    "the effort for suggestions isn't saved: it's the config's",
+    engine(nim, { initialState: 12, localStorageKey: "nim", effort: "low" }).effort,
+    "low",
+  );
   // A game last played with version 5 saved "-ai" (who MinnieMax played) and "-effort" instead.
   const old = (ai, effort) => {
     localStorage.items.clear();
@@ -567,7 +811,11 @@ function fakeStorage() {
   localStorage.items.clear();
   let announced = 0;
   const lit = engine(nim, { initialState: 12, localStorageKey: "nim", onChange: () => announced++ });
-  eq("Highlight best move starts ticked: show the best move to a player on Manual", [lit.highlight, lit.shouldShowBestMove()], [true, true]);
+  eq(
+    "Highlight best move starts ticked: show the best move to a player on Manual",
+    [lit.highlight, lit.shouldShowBestMove()],
+    [true, true],
+  );
   lit.p2 = "high";
   eq("and still with MinnieMax playing the other side, on the Manual player's turn", lit.shouldShowBestMove(), true);
   lit.p1 = "high";
@@ -577,16 +825,38 @@ function fakeStorage() {
   const stale = lit.getScoredMoves();
   const announcedBefore = announced;
   lit.highlight = false;
-  eq("unticked: no best move to show, and onChange runs", [lit.shouldShowBestMove(), announced - announcedBefore], [false, 1]);
+  eq(
+    "unticked: no best move to show, and onChange runs",
+    [lit.shouldShowBestMove(), announced - announcedBefore],
+    [false, 1],
+  );
   eq("a suggestion asked for before the change resolves to null", await stale, null);
   eq("the choice is saved beside the game", localStorage.getItem("nim-highlight"), "false");
-  eq("and loaded next time, over the config's", engine(nim, { initialState: 12, localStorageKey: "nim", highlight: true }).highlight, false);
+  eq(
+    "and loaded next time, over the config's",
+    engine(nim, { initialState: 12, localStorageKey: "nim", highlight: true }).highlight,
+    false,
+  );
   lit.highlight = false;
   eq("setting it to what it already is changes nothing", announced - announcedBefore, 1);
   localStorage.items.clear();
-  eq("a config can start it unticked", engine(nim, { initialState: 12, localStorageKey: "nim", highlight: false }).shouldShowBestMove(), false);
-  await rejects("highlight must be true or false", () => engine(nim, { highlight: "yes" }), /highlight must be true or false/);
-  await rejects("from code too", () => { lit.highlight = 1; }, /highlight must be true or false/);
+  eq(
+    "a config can start it unticked",
+    engine(nim, { initialState: 12, localStorageKey: "nim", highlight: false }).shouldShowBestMove(),
+    false,
+  );
+  await rejects(
+    "highlight must be true or false",
+    () => engine(nim, { highlight: "yes" }),
+    /highlight must be true or false/,
+  );
+  await rejects(
+    "from code too",
+    () => {
+      lit.highlight = 1;
+    },
+    /highlight must be true or false/,
+  );
   delete global.localStorage;
 
   /* ---------- going round in circles ---------- */
@@ -595,40 +865,69 @@ function fakeStorage() {
   // than back to A, unless going back to A is a repeat, which is a draw (0).
   const circle = {
     getMoves: ({ state }) => ({ A: ["toB"], B: ["back", "on"], C: [] })[state],
-    getNextState: ({ state, move }) => (state === "A" ? { state: "B", player: 2 } : { state: move === "back" ? "A" : "C", player: 1 }),
+    getNextState: ({ state, move }) =>
+      state === "A" ? { state: "B", player: 2 } : { state: move === "back" ? "A" : "C", player: 1 },
     getStateScore: ({ state, player }) => (player === 1 ? { A: 10, B: 0, C: 3 }[state] : 0),
     isGameOver: ({ state }) => state === "C",
   };
   eq("with no history behind it, going back to A scores as usual", (await scored(circle, "B", 2, 1))[0].move, "on");
   const looped = engine(circle, { initialState: "A", ...exactly(1) });
   looped.pushState("B", 2);
-  eq("going back to a position the game has been in scores as a draw", pairs(await looped.getScoredMoves()), [["back", 0], ["on", -3]]);
+  eq("going back to a position the game has been in scores as a draw", pairs(await looped.getScoredMoves()), [
+    ["back", 0],
+    ["on", -3],
+  ]);
   for (const memo of [false, true]) {
-    const keyed = engine({ ...circle, ...(memo ? { getStateKey: ({ state }) => state } : {}) }, { initialState: "A", ...exactly(3) });
+    const keyed = engine(
+      { ...circle, ...(memo ? { getStateKey: ({ state }) => state } : {}) },
+      { initialState: "A", ...exactly(3) },
+    );
     keyed.pushState("B", 2);
-    eq(`looking further ahead, a repeat deeper down is a draw too${memo ? " (with getStateKey)" : ""}`, pairs(await keyed.getScoredMoves()), [["back", 0], ["on", -3]]);
+    eq(
+      `looking further ahead, a repeat deeper down is a draw too${memo ? " (with getStateKey)" : ""}`,
+      pairs(await keyed.getScoredMoves()),
+      [
+        ["back", 0],
+        ["on", -3],
+      ],
+    );
   }
   // A page may ask with a copy of the current step (as Quixo does): it's still the current step.
   const boxed = {
     getMoves: ({ state }) => circle.getMoves({ state: state.at }),
-    getNextState: ({ state, move }) => { const n = circle.getNextState({ state: state.at, move }); return { state: { at: n.state }, player: n.player }; },
+    getNextState: ({ state, move }) => {
+      const n = circle.getNextState({ state: state.at, move });
+      return { state: { at: n.state }, player: n.player };
+    },
     getStateScore: ({ state, player }) => circle.getStateScore({ state: state.at, player }),
     isGameOver: ({ state }) => state.at === "C",
     getStateKey: ({ state }) => state.at,
   };
   const copied = engine(boxed, { initialState: { at: "A" }, ...exactly(1) });
   copied.pushState({ at: "B" }, 2);
-  eq("asking with a copy of the current step still counts the game so far", (await copied.getScoredMoves({ at: "B" }, 2))[0].move, "back");
+  eq(
+    "asking with a copy of the current step still counts the game so far",
+    (await copied.getScoredMoves({ at: "B" }, 2))[0].move,
+    "back",
+  );
   // Used only to score positions, with no initialState, getStateKey is never asked about a missing one.
   const scorer = engine(boxed, exactly(1));
-  eq("with no initialState, scoring a position works as before", (await scorer.getScoredMoves({ at: "B" }, 2))[0].move, "on");
+  eq(
+    "with no initialState, scoring a position works as before",
+    (await scorer.getScoredMoves({ at: "B" }, 2))[0].move,
+    "on",
+  );
   eq("and it's no draw", scorer.isDrawByRepetition(), false);
 
   // Ties: a move that goes somewhere new beats one that goes back, whatever getMoves' order.
   const even = { ...circle, getStateScore: () => 0 };
   const tied = engine(even, { initialState: "A", ...exactly(2) });
   tied.pushState("B", 2);
-  eq("of two equal moves, the one that doesn't repeat comes first", (await tied.getScoredMoves()).map((m) => m.move), ["on", "back"]);
+  eq(
+    "of two equal moves, the one that doesn't repeat comes first",
+    (await tied.getScoredMoves()).map((m) => m.move),
+    ["on", "back"],
+  );
 
   // The third time a position comes up, the game is a draw.
   const repeats = engine(circle, { initialState: "A", ...exactly(1) });
@@ -643,7 +942,11 @@ function fakeStorage() {
   repeats.p1 = "medium";
   repeats.p2 = "medium";
   eq("and it isn't MinnieMax's turn", repeats.isAiTurn(), false);
-  eq("the same board with the other player to move is another position", engine(circle, { initialState: "A" }).isDrawByRepetition(), false);
+  eq(
+    "the same board with the other player to move is another position",
+    engine(circle, { initialState: "A" }).isDrawByRepetition(),
+    false,
+  );
   repeats.p1 = "manual";
   repeats.p2 = "manual";
   repeats.undo();
@@ -658,41 +961,142 @@ function fakeStorage() {
   setUp.pushState("B", 2);
   setUp.pushState("A", 1);
   eq("a board set up again isn't a repeat", setUp.isDrawByRepetition(), false);
-  eq("and going back scores as usual until the game passes through it again", (await setUp.getScoredMoves("A", 1)).length, 1);
+  eq(
+    "and going back scores as usual until the game passes through it again",
+    (await setUp.getScoredMoves("A", 1)).length,
+    1,
+  );
   setUp.pushState("B", 2);
   setUp.pushState("A", 1);
   eq("three times in play since then is a draw", setUp.isDrawByRepetition(), true);
   const handed = engine(circle, { initialState: "A", ...exactly(1) });
-  for (const [state, player] of [["B", 2], ["A", 1], ["B", 2]]) handed.pushState(state, player);
+  for (const [state, player] of [
+    ["B", 2],
+    ["A", 1],
+    ["B", 2],
+  ])
+    handed.pushState(state, player);
   handed.replaceState("B", 1); // the turn handed over
   handed.pushState("A", 1);
   eq("handing the turn over starts the count again", handed.isDrawByRepetition(), false);
 
   // Playing itself, it won't make the move that brings a position up a third time: it plays one of the
   // others at random, so the game goes on. Here going back is player 2's best (a draw beats losing).
-  const escape = { ...circle, getMoves: ({ state }) => ({ A: ["toB"], B: ["back", "on", "off"], C: [], D: [] })[state], getNextState: ({ state, move }) => (state === "A" ? { state: "B", player: 2 } : { state: { back: "A", on: "C", off: "D" }[move], player: 1 }), getStateScore: ({ state, player }) => (player === 1 ? { A: 10, B: 0, C: 3, D: 5 }[state] : 0), isGameOver: ({ state }) => state === "C" || state === "D" };
+  const escape = {
+    ...circle,
+    getMoves: ({ state }) => ({ A: ["toB"], B: ["back", "on", "off"], C: [], D: [] })[state],
+    getNextState: ({ state, move }) =>
+      state === "A" ? { state: "B", player: 2 } : { state: { back: "A", on: "C", off: "D" }[move], player: 1 },
+    getStateScore: ({ state, player }) => (player === 1 ? { A: 10, B: 0, C: 3, D: 5 }[state] : 0),
+    isGameOver: ({ state }) => state === "C" || state === "D",
+  };
   const random = Math.random;
   try {
-    for (const [roll, end] of [[0, "C"], [0.99, "D"]]) {
+    for (const [roll, end] of [
+      [0, "C"],
+      [0.99, "D"],
+    ]) {
       Math.random = () => roll;
       const watching = engine(escape, { initialState: "A", ...exactly(2), p1: "medium", p2: "medium" });
-      check(`playing itself, it plays another move at random instead of a third repeat (${end})`, await until(() => escape.isGameOver({ state: watching.getState().state })), watching.history);
-      eq(`and the game ends in play, not in a draw (${end})`, [watching.history.map((step) => step.state).join(""), watching.isDrawByRepetition()], ["ABAB" + end, false]);
+      check(
+        `playing itself, it plays another move at random instead of a third repeat (${end})`,
+        await until(() => escape.isGameOver({ state: watching.getState().state })),
+        watching.history,
+      );
+      eq(
+        `and the game ends in play, not in a draw (${end})`,
+        [watching.history.map((step) => step.state).join(""), watching.isDrawByRepetition()],
+        ["ABAB" + end, false],
+      );
     }
   } finally {
     Math.random = random;
   }
   const choice = engine(escape, { initialState: "A", ...exactly(2) });
-  for (const [state, player] of [["B", 2], ["A", 1], ["B", 2]]) choice.pushState(state, player);
+  for (const [state, player] of [
+    ["B", 2],
+    ["A", 1],
+    ["B", 2],
+  ])
+    choice.pushState(state, player);
   eq("what it suggests is still its best move, going back", (await choice.getScoredMoves())[0].move, "back");
 
   // Watching it play itself in a game that can only go round: it stops at the third time.
   const forced = { ...circle, getMoves: ({ state }) => ({ A: ["toB"], B: ["back"] })[state], isGameOver: () => false };
   const spinning = engine(forced, { initialState: "A", ...exactly(2), p1: "medium", p2: "medium" });
-  check("playing itself, it stops when the same position comes up a third time", await until(() => spinning.isDrawByRepetition()), spinning.history);
+  check(
+    "playing itself, it stops when the same position comes up a third time",
+    await until(() => spinning.isDrawByRepetition()),
+    spinning.history,
+  );
   await pause(30);
   eq("and plays no more", spinning.history.map((step) => step.state).join(""), "ABABA");
   eq("MinnieMax.repeatsForDraw is 3", MinnieMax.repeatsForDraw, 3);
+
+  /* ---------- listening, and the engine alone ---------- */
+  const heard = [];
+  const loud = engine(nim, { initialState: 5, onChange: () => heard.push("onChange") });
+  const stop = loud.on("change", ({ minnie, type }) => heard.push(type + (minnie === loud ? "" : "?")));
+  loud.pushState(4, 2);
+  eq('on("change") runs with every change, just before onChange', heard, ["onChange", "change", "onChange"]);
+  loud.highlight = false;
+  loud.p2 = "low";
+  loud.p2 = "manual";
+  eq("for the choices too", heard.length, 9);
+  stop();
+  loud.pushState(3, 1);
+  eq("the function on() returns stops it", heard.slice(9), ["onChange"]);
+  const twice = () => heard.push("again");
+  loud.on("change", twice);
+  loud.on("change", twice);
+  loud.off("change", twice);
+  loud.pushState(2, 2);
+  eq("off() stops it, and adding a function twice adds it once", heard.slice(10), ["onChange"]);
+  await rejects(
+    "on() says what it takes",
+    () => loud.on("move", () => {}),
+    /on\(\) takes "change" or "thinking", not "move"/,
+  );
+  await rejects("and needs a function", () => loud.on("change"), /needs a function/);
+
+  check("canUndo: no at the start", !engine(nim, { initialState: 5 }).canUndo());
+  check("canUndo: yes after a move", loud.canUndo());
+  const selfPlay = engine(nim, { initialState: 5, p1: "low", p2: "low", minMoveTime: 0 });
+  check("canUndo: no while MinnieMax plays both sides", !selfPlay.canUndo());
+
+  const thinker = engine(nim, { initialState: 9, ...exactly(3) });
+  const thoughts = [];
+  thinker.on("thinking", ({ minnie }) =>
+    thoughts.push([minnie.isThinking(1), minnie.isThinking(2), minnie.isThinking()]),
+  );
+  check("isThinking: not before a search", !thinker.isThinking() && !thinker.isThinking(1));
+  const search = thinker.getScoredMoves(9, 2);
+  check(
+    "isThinking: for the player the search is for",
+    thinker.isThinking(2) && !thinker.isThinking(1) && thinker.isThinking(),
+  );
+  await search;
+  check("isThinking: not once it's done", !thinker.isThinking());
+  eq('on("thinking") runs when it starts and when it stops', thoughts, [
+    [false, true, true],
+    [false, false, false],
+  ]);
+  await rejects("isThinking checks the player", () => thinker.isThinking(3), /player must be 1 or 2/);
+
+  await rejects(
+    "el without the controls file says what to load",
+    () => engine(nim, { initialState: 5, el: {} }),
+    /config\.el draws the control bar.*Load minnie-max-controls\.js/,
+  );
+  const mounted = [];
+  MinnieMax.mount = (minnie, el) => mounted.push([minnie instanceof MinnieMax, el]);
+  engine(nim, { initialState: 5, el: "an element" });
+  eq("with it, el is handed to MinnieMax.mount", mounted, [[true, "an element"]]);
+  MinnieMax.mount = null;
+
+  eq("it's a Playset plugin", [MinnieMax.plugin.name, MinnieMax.plugin.version], ["minniemax", VERSION]);
+  check("which queues itself for Playset", globalThis.PlaysetPlugins.includes(MinnieMax.plugin));
+  check("and it's the global MinnieMax", globalThis.MinnieMax === MinnieMax);
 
   console.log(passed + " passed, " + failed + " failed");
   process.exitCode = failed ? 1 : 0;
