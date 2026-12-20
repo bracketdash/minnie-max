@@ -200,7 +200,7 @@ async function browser() {
             `(() => { const h = document.querySelector("ps-help"); if (!h) return false; h.open(); return true; })()`,
           )
         ) {
-          await sleep(150);
+          await sleep(600); // the window fades in: wait for its real colors
           await run(", help open");
           await evaluate(`document.querySelector("ps-help").close()`);
         }

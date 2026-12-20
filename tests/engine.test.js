@@ -528,9 +528,10 @@ function fakeStorage() {
   delete global.localStorage;
 
   /* ---------- playing against MinnieMax ---------- */
-  /** Waits (up to a second) until test() is true. */
+  /** Waits (up to ten seconds, however slow the machine's timers are) until test() is true. */
   const until = async (test) => {
-    for (let k = 0; k < 200 && !test(); k++) await new Promise((done) => setTimeout(done, 5));
+    const giveUp = Date.now() + 10000;
+    while (!test() && Date.now() < giveUp) await new Promise((done) => setTimeout(done, 5));
     return test();
   };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
