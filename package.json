@@ -97,7 +97,7 @@
     "custom-element-jsx-integration": "^1.6.0",
     "custom-element-svelte-integration": "^1.2.0",
     "custom-element-vuejs-integration": "^1.4.0",
-    "playset": "github:bracketdash/playset#v1.0.1",
+    "playset": "github:bracketdash/playset#v1.0.2",
     "prettier": "^3.10.3",
     "release-it": "^21.0.3",
     "svelte": "^5.62.0",

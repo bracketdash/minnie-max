@@ -6,6 +6,10 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+### Changed
+
+- The site: long links wrap on phones instead of widening the page, and the home page leaves the reference to the guide instead of repeating it.
+
 ## [7.0.0] - 2026-12-20
 
 ### Changed

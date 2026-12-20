@@ -114,6 +114,7 @@ code {
   background: var(--cream);
   border-radius: 5px;
   color: var(--ink);
+  overflow-wrap: anywhere; /* a long URL wraps on a phone instead of running off the page */
   padding: 1px 5px;
 }
 
