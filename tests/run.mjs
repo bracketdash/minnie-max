@@ -64,7 +64,6 @@ async function browser() {
   if (!chromePath) throw new Error("Chrome not found: set CHROME to its path.");
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
-  const cdp = port + 1;
   const profile = mkdtempSync(join(tmpdir(), "minniemax-tests-"));
   const chrome = spawn(
     chromePath,
@@ -72,7 +71,7 @@ async function browser() {
       "--headless=new",
       "--disable-gpu",
       "--no-sandbox",
-      `--remote-debugging-port=${cdp}`,
+      "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "about:blank",
@@ -80,16 +79,19 @@ async function browser() {
     { stdio: "ignore" },
   );
   try {
+    // Chrome writes the port it picked into the profile. A busy CI machine can take a while to start it.
     let url;
-    for (let i = 0; i < 50 && !url; i++) {
+    const until = Date.now() + 30000;
+    while (!url && Date.now() < until) {
       try {
+        const cdp = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0].trim();
         url = (await (await fetch(`http://127.0.0.1:${cdp}/json`)).json()).find(
           (t) => t.type === "page",
         )?.webSocketDebuggerUrl;
       } catch {}
       if (!url) await sleep(200);
     }
-    if (!url) throw new Error("Chrome didn't start.");
+    if (!url) throw new Error("Chrome didn't start within 30 seconds.");
     const ws = new WebSocket(url);
     await new Promise((r) => ws.addEventListener("open", r, { once: true }));
     let id = 0;
