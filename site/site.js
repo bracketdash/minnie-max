@@ -35,7 +35,6 @@ document.getElementById("version").textContent = MinnieMax.version;
 const squares = Array.from({ length: 9 }, (_, i) => {
   const square = document.createElement("button");
   square.type = "button";
-  square.setAttribute("role", "gridcell");
   square.addEventListener("click", () => {
     const { state, player } = minnie.getState();
     if (state[i] !== "." || minnie.isGameOver({ state }) || minnie.isAiTurn()) return;

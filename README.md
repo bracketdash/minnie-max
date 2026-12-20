@@ -1,6 +1,6 @@
 # MinnieMax
 
-A minimalist JavaScript look-ahead engine and control bar for two-player, turn-based games with no hidden information or dice. You describe the rules; MinnieMax suggests the best move, keeps the game history (saved between visits) and gives players a control bar: a row for each player (*Manual*, or MinnieMax at *Low*, *Mid* or *High*, so people can play against it or watch it play itself), *New Game* and *Undo Move*.
+A minimalist JavaScript look-ahead engine and control bar for two-player, turn-based games with no hidden information or dice. You describe the rules; MinnieMax suggests the best move, keeps the game history (saved between visits) and gives players a control bar: a row for each player (*Manual*, or MinnieMax at *Low*, *Mid* or *High*, so people can play against it or watch it play itself), a *Highlight best move* checkbox, *New Game* and *Undo Move*.
 
 ![The MinnieMax logo](./logo.png)
 
@@ -83,7 +83,7 @@ The rest:
 | `playAs` | `true` | Whether the control bar shows its P1 and P2 rows, so someone can play against MinnieMax or watch it play itself. P1 is player 1, who moves first. Set it to `false` to leave them out. |
 | `highlight` | `true` | Whether *Highlight best move* starts ticked. Once someone ticks or unticks it, their choice is saved and wins. |
 | `isValidState({ minnie, state, player })` | | Checks each saved step when a game loads. Steps it rejects (or throws on) are dropped; if none are left, a new game starts. MinnieMax already drops steps that aren't `{ state, player }` with `player` 1 or 2. |
-| `onChange({ minnie })` | | Runs once at the start, then after every change to the game, `p1`, `p2` or `effort`, from your code or from the control bar. Draw everything here. |
+| `onChange({ minnie })` | | Runs once at the start, then after every change to the game, `p1`, `p2`, `effort` or `highlight`, from your code or from the control bar. Draw everything here. |
 | `onReady({ minnie })` | | Runs once, after the saved game is loaded and the control bar is drawn, before the first `onChange`. |
 
 ### Asking for advice
@@ -92,7 +92,7 @@ The rest:
 
 - With no arguments, it scores the current step.
 - A finished game has no moves to suggest, so it gets `[]`.
-- Every 10 milliseconds or so (`MinnieMax.sliceTime`) the page gets a turn, so taps, timers and drawing are never held up while it thinks. If the game, `p1`, `p2` or `effort` changes before the search finishes, the search stops at its next turn and it gets `null`. Ignore that answer; `onChange` asks again for the new position.
+- Every 10 milliseconds or so (`MinnieMax.sliceTime`) the page gets a turn, so taps, timers and drawing are never held up while it thinks. If the game, `p1`, `p2`, `effort` or `highlight` changes before the search finishes, the search stops at its next turn and it gets `null`. Ignore that answer; `onChange` asks again for the new position.
 - If one of your functions throws, the Promise rejects with that error.
 - The thinking orb in that player's row of the control bar glows until it's done, so it's easy to see whether it's thinking for P1 or P2.
 
@@ -106,7 +106,7 @@ On its turn, MinnieMax works out its best move, looking as far ahead as that pla
 
 Your page only has to stay out of its way:
 
-- `minnie.isAiTurn()` is `true` while MinnieMax is working out its move. Don't take moves from the board then, and don't ask for advice.
+- `minnie.isAiTurn()` is `true` while MinnieMax is working out its move (it's MinnieMax's turn, and the game isn't over). Don't take moves from the board then, and don't ask for advice.
 - `minnie.isDrawByRepetition()` is `true` once the same position, with the same player to move, has come up three times. The game is a draw then: treat it as over, and say so. See "Going round in circles" below.
 - `minnie.p1` and `minnie.p2` are each `"manual"`, `"low"`, `"medium"` or `"high"`. Set them from your own code if you like; that saves them, updates the control bar and runs `onChange`. `minnie.isAi(player)` says whether MinnieMax plays that player.
 - `minnie.aiPlayer` (read only) is the players it plays as one number: `0` for neither, `1` or `2`, or `3` for both.
@@ -146,7 +146,7 @@ Only positions reached by moves count: a step that isn't a legal move from the o
 | `MinnieMax.repeatsForDraw` | How many times one position can come up before the game is a draw: 3. |
 | `MinnieMax.sliceTime` | How long, in milliseconds, a search works before it gives the page a turn: 10. Shorter is smoother; longer thinks a little faster. |
 | `MinnieMax.memoSize` | How many positions a search remembers with `getStateKey` before it starts forgetting the oldest (it keeps up to twice this many): 131072. This keeps memory use, and the browser's clean-ups, small. |
-| `MinnieMax.version` | The version, such as `"6.2.0"`. |
+| `MinnieMax.version` | The version, such as `"6.2.1"`. |
 
 The rules you passed in are on the instance too (`minnie.getNextState(...)`, `minnie.isGameOver(...)`), so your page and the engine share one copy.
 
@@ -172,7 +172,7 @@ Version 6 swaps the "You play" and Effort rows for a row for each player, so eac
 - **`effort` is now only how hard suggestions think**, for players on Manual and for searches with no control bar. It's no longer in the control bar or saved, and a config's `effort` still works. The effort for a side MinnieMax plays is that side's own `p1` or `p2`; `getTimeLimit(player)` gives the time a search for that player gets.
 - **Saved choices carry over.** A game last played with version 5 starts with the players MinnieMax played at the effort that was saved, and the rest on Manual. From then on they're saved under the key plus `-p1` and `-p2`; `-ai` and `-effort` are no longer written.
 - **The control bar** has `.players` (`::part(players)`) with a `.player` row for each (`::part(player)`, `data-player` 1 or 2), each with its own `.thinking-orb`. Its choices are buttons with `data-side` (`manual`, `low`, `medium`, `high`). `.play-as`, `.effort` and `data-ai` are gone.
-- **Coming from 5.1**, see also the next section: show a draw when `isDrawByRepetition()` is true.
+- **Coming from 5.0 or 5.1**, see also the next section: show a draw when `isDrawByRepetition()` is true.
 
 ## Upgrading from version 5.1
 
@@ -209,10 +209,11 @@ Most version 3 games run unchanged. To make the most of version 4:
 node test.js
 ```
 
-The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine and the engine with `getStateKey`. They also solve Nim, and check the efforts (the time limit, Low against High, `maxMovesAhead`), that the page gets a turn every few milliseconds even during a long first pass (and that stopping for it, or forgetting positions, never changes an answer), the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, each side's own effort and how long it takes over a move, saving the choices (and carrying over version 5's), and moves dropped when the game changes first.
+The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine and the engine with `getStateKey`. They also solve Nim, and check the efforts (the time limit, Low against High, `maxMovesAhead`), that the page gets a turn every few milliseconds even during a long first pass (and that stopping for it, or forgetting positions, never changes an answer), the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, each side's own effort and how long it takes over a move, saving the choices (and carrying over version 5's), *Highlight best move*, and moves dropped when the game changes first. They also check the draw by repetition, and that MinnieMax steers clear of it in its own play.
 
 ## Version history
 
+- **6.2.1:** a fix for games with no `isGameOver`, whose game ends when the player to move has no moves: `isAiTurn()` stayed true there, so a page could lock its board on "thinking" with nothing happening. It now needs the player to move to have a move. Docs and the site brought up to date.
 - **6.2.0:** MinnieMax never freezes the page while it thinks. A search used to run a whole pass (1 move ahead, 2, 3...) without a break, which on High held taps, menus and drawing for 2 to 4 seconds at a time; now it gives the page a turn about every 10 milliseconds, even partway through a pass, at a cost of a few percent in speed. A change to the game stops a search at once rather than at the end of a pass. It also remembers at most a few hundred thousand positions, which keeps memory use and the browser's clean-up pauses small. `MinnieMax.sliceTime` and `MinnieMax.memoSize` are new. Nothing changes for pages.
 - **6.1.0:** a *Highlight best move* checkbox in the control bar, on its own line under the P1 and P2 rows. It's for whoever is on Manual, now also while MinnieMax plays the other side, and is grayed out while MinnieMax plays both. `highlight` (in the config and on the instance) and `shouldShowBestMove()` are new; a page that showed advice only when `aiPlayer` was 0 can ask `shouldShowBestMove()` instead. The choice is saved under the game's key plus `-highlight`.
 - **6.0.1:** MinnieMax moves once its search is done, after at least a third of a second (the new `minMoveTime`), instead of waiting out its effort's whole time. The effort is now the most it thinks over a move of its own, not the least, and a row's thinking orb stays lit for the whole of MinnieMax's turn (before, it went dark while MinnieMax waited).
@@ -234,9 +235,12 @@ The tests check the engine against a plain minimax with no pruning on 60 random 
 All part of [Hatchlings](https://github.com/bracketdash/hatchlings):
 
 - [Boop Helper](https://bracketdash.github.io/hatchlings/apps/boop/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/boop))
+- [Checkers Helper](https://bracketdash.github.io/hatchlings/apps/checkers/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/checkers))
 - [Connect Four Helper](https://bracketdash.github.io/hatchlings/apps/connect-four/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/connect-four)): forced wins counted in moves, checked against a brute-force search
 - [Dots and Boxes Helper](https://bracketdash.github.io/hatchlings/apps/dots-and-boxes/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/dots-and-boxes)): extra turns for every box taken, endgames checked against a brute-force search
 - [Gobblet Gobblers Helper](https://bracketdash.github.io/hatchlings/apps/gobblet/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/gobblet)): moves as objects (from the hand or the board, which size, where to)
+- [Gomoku Helper](https://bracketdash.github.io/hatchlings/apps/gomoku/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/gomoku)): up to 225 places to go, cut down to the dozen most promising
+- [Hex Helper](https://bracketdash.github.io/hatchlings/apps/hex/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/hex)): a swap move for the second player
 - [Mancala Helper](https://bracketdash.github.io/hatchlings/apps/mancala-helper/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/mancala-helper)): extra turns
 - [Pentago Helper](https://bracketdash.github.io/hatchlings/apps/pentago/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/pentago)): a big branching factor (up to 288 moves a turn), kept down by listing moves that lead to the same board once
 - [Quarto Helper](https://bracketdash.github.io/hatchlings/apps/quarto/) ([source](https://github.com/bracketdash/hatchlings/tree/main/apps/quarto)): a turn in two steps (place, then give), each named for the player who decides it

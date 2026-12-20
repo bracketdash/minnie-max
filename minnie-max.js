@@ -7,24 +7,24 @@
      onChange: ({ minnie }) => { draw(); minnie.getScoredMoves().then(showBest); },
    });
 
-   The control bar has a row for each player, P1 and P2: Manual (a person plays that side, and
-   MinnieMax suggests moves when both are Manual), or Low, Mid or High (MinnieMax plays it,
-   thinking that long: it looks 1 move ahead, then 2, then 3, as far as it gets in the time,
-   giving the page a turn every few milliseconds so taps and drawing never wait).
-   Each row has its own thinking orb. A position that comes up a third time ends the game in a
-   draw, so it can't play itself in circles forever.
+   The control bar has a row for each player, P1 and P2: Manual (a person plays that side), or
+   Low, Mid or High (MinnieMax plays it, thinking that long: it looks 1 move ahead, then 2, then 3,
+   as far as it gets in the time, giving the page a turn every few milliseconds so taps and
+   drawing never wait). Each row has its own thinking orb. Under the rows, "Highlight best move"
+   lets the page show the best move to whoever is on Manual. A position that comes up a third
+   time ends the game in a draw, so it can't play itself in circles forever.
 
    Works as a plain <script> (the global MinnieMax) and in Node (require). */
 class MinnieMax {
-  static version = "6.2.0";
+  static version = "6.2.1";
 
   /** How many times the same position (and player to move) can come up before the game is a draw. */
   static repeatsForDraw = 3;
 
   /**
    * How long each effort thinks, in milliseconds. MinnieMax looks as many moves ahead as it can
-   * in that time, and takes at least that long over a move of its own, so people can follow
-   * the game. A game can change them with config.efforts.
+   * in that time. It's the most it takes over a move of its own: once its search is done it
+   * moves (though never sooner than minMoveTime). A game can change them with config.efforts.
    */
   static efforts = { low: 450, medium: 900, high: 4600 };
 
@@ -167,10 +167,11 @@ class MinnieMax {
   }
 
   /**
-   * Is "Highlight best move" ticked? True unless the config says highlight: false. It's a choice for
-   * players on Manual: the page shows the best move (and anything else it knows about each move) on
-   * their turns only while it's ticked. Setting it saves it, updates the checkbox and runs onChange, so the page can show or hide the
-   * best move; like any change, it skips a suggestion still being worked out.
+   * Is "Highlight best move" ticked? True unless the config says highlight: false. It's a choice
+   * for players on Manual: the page shows the best move (and anything else it knows about each
+   * move) on their turns only while it's ticked. Setting it saves it, updates the checkbox and
+   * runs onChange, so the page can show or hide the best move; like any change, it skips a
+   * suggestion still being worked out.
    */
   get highlight() {
     return this.#highlight;
@@ -209,10 +210,15 @@ class MinnieMax {
     return side === "manual" ? this.timeLimit : this.efforts[side];
   }
 
-  /** Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move. */
+  /**
+   * Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move.
+   * A game is over when isGameOver says so, when it's a draw by repetition, or when the player to
+   * move has no moves.
+   */
   isAiTurn() {
     const { state, player } = this.getState();
-    return this.isAi(player) && !this.isGameOver({ minnie: this, state }) && !this.isDrawByRepetition();
+    const minnie = this;
+    return this.isAi(player) && !this.isGameOver({ minnie, state }) && !this.isDrawByRepetition() && this.getMoves({ minnie, state, player }).length > 0;
   }
 
   /**
@@ -267,9 +273,10 @@ class MinnieMax {
   /**
    * Every legal move for the player to move, each with its score, best first:
    * a Promise of [{ move, score, depth }]. With no arguments it scores the current step.
-   * `depth` is how many moves ahead it looked: as far as it got in the time (getTimeLimit(player)). A finished
-   * game has no moves, so it resolves to []. Every sliceTime milliseconds the page gets a turn, so
-   * it never freezes. If the game (or a choice) changes before the search finishes, the search stops and it resolves to null: ask again then.
+   * `depth` is how many moves ahead it looked: as far as it got in the time
+   * (getTimeLimit(player)). A finished game has no moves, so it resolves to []. Every sliceTime
+   * milliseconds the page gets a turn, so it never freezes. If the game (or a choice) changes
+   * before the search finishes, the search stops and it resolves to null: ask again then.
    */
   getScoredMoves(state, player) {
     if (arguments.length === 0) ({ state, player } = this.getState());
@@ -459,13 +466,13 @@ class MinnieMax {
       if (seen && seen.has(memo ? key + "|" + toMove : this.#stepKey(state, toMove))) return 0;
       if (memo) {
         memoKey = key + "|" + movesRemaining;
-        const seen = memo.get(memoKey);
-        if (seen) {
-          if (seen.cut) cut = true;
-          if (seen.bound === 0) return seen.value;
-          if (seen.bound > 0) alpha = Math.max(alpha, seen.value);
-          else beta = Math.min(beta, seen.value);
-          if (alpha >= beta) return seen.value;
+        const known = memo.get(memoKey);
+        if (known) {
+          if (known.cut) cut = true;
+          if (known.bound === 0) return known.value;
+          if (known.bound > 0) alpha = Math.max(alpha, known.value);
+          else beta = Math.min(beta, known.value);
+          if (alpha >= beta) return known.value;
         }
       }
 

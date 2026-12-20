@@ -27,7 +27,7 @@
         </div>
         <ul class="facts">
           <li>One file</li>
-          <li>About 6&nbsp;KB gzipped</li>
+          <li>About 14&nbsp;KB gzipped</li>
           <li>No dependencies</li>
           <li>No build step</li>
           <li>Browser and Node</li>
@@ -43,11 +43,11 @@
         <p>Play either side. MinnieMax highlights the best move and labels every square with what it leads to if both players play their best from there.</p>
         <p>Or play against it: under the board, set P2 (O) to Low, Mid or High and MinnieMax plays O while you play X, who moves first. Set P1 instead and it opens the game. Set both, each at its own effort, to watch it play itself. Switch any time, even mid-game. The highlight and labels stay on for your turns unless you untick <em>Highlight best move</em>.</p>
         <p>Make a mistake on purpose, then press Undo Move. The effort is the most MinnieMax thinks before it moves. Tic-Tac-Toe is small enough that even Low sees every game to its end, so it moves after just a third of a second. Reload the page and your game is still here.</p>
-        <p class="small">The rules of this game are about 20 lines. The board, the control bar, saving and undo come with MinnieMax.</p>
+        <p class="small">The rules of this game are about 20 lines. The control bar, saving and undo come with MinnieMax.</p>
       </div>
       <div class="game">
         <p id="status" class="status" aria-live="polite"></p>
-        <div id="board" class="board" role="grid" aria-label="Tic-tac-toe board"></div>
+        <div id="board" class="board" role="group" aria-label="Tic-Tac-Toe board"></div>
         <div class="minniemax"></div>
       </div>
     </section>
@@ -70,7 +70,7 @@
           </article>
           <article>
             <h3>Never freezes the page</h3>
-            <p>Give it a time limit and it looks one move ahead, then two, then three, and keeps the deepest answer it finished in time. Answers for a board that has since changed are dropped for you.</p>
+            <p>Give it a time limit and it looks one move ahead, then two, then three, and keeps the deepest answer it finished in time. It gives the page a turn every few milliseconds, so taps and drawing never wait, and answers for a board that has since changed are dropped for you.</p>
           </article>
           <article>
             <h3>Fits real games</h3>
@@ -150,7 +150,7 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dt><code>p1</code>, <code>p2</code></dt>
         <dd>Who plays each side at first: <code>"manual"</code> (a person, if you leave it out) or <code>"low"</code>, <code>"medium"</code> or <code>"high"</code> (MinnieMax, thinking that hard). Each effort is a time limit, and MinnieMax looks as many moves ahead as it can in that time. Players change them from the control bar.</dd>
         <dt><code>effort</code></dt>
-        <dd>How hard suggestions think while both players are on Manual: <code>"medium"</code> if you leave it out.</dd>
+        <dd>How hard suggestions for a player on Manual think: <code>"medium"</code> if you leave it out.</dd>
         <dt><code>efforts</code></dt>
         <dd>Your own times for any of them, in milliseconds. The defaults are <code>{ low: 450, medium: 900, high: 4600 }</code>.</dd>
         <dt><code>isValidState({ state, player })</code></dt>
@@ -158,13 +158,13 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dt><code>onChange({ minnie })</code></dt>
         <dd>Runs at the start and after every change to the game. Draw everything here.</dd>
         <dt><code>playAs</code></dt>
-        <dd>The control bar's P1 and P2 rows are there for every game, each with its own thinking orb: someone can play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides, each at its own effort. Set <code>playAs: false</code> to leave them out. It moves once it's done thinking: at most its effort's time, and at least a third of a second, so its moves are easy to follow.</dd>
+        <dd>The control bar's P1 and P2 rows are there for every game, each with its own thinking orb: someone can play one side against MinnieMax, which plays the other by itself, or watch MinnieMax play both sides, each at its own effort. Set <code>playAs: false</code> to leave them out. MinnieMax moves once it's done thinking: at most its effort's time, and at least a third of a second, so its moves are easy to follow.</dd>
       </dl>
 
       <h3>What you can call</h3>
       <dl>
         <dt><code>getScoredMoves()</code></dt>
-        <dd>A Promise of every legal move with its score, best first: <code>[{ move, score, depth }]</code>. It gets <code>null</code> if the game changed before it started thinking, so you can ignore stale answers.</dd>
+        <dd>A Promise of every legal move with its score, best first: <code>[{ move, score, depth }]</code>. It gets <code>null</code> if the game changes before it's done thinking, so you can ignore stale answers.</dd>
         <dt><code>getState()</code></dt>
         <dd>The current step, <code>{ state, player }</code>.</dd>
         <dt><code>pushState(state, player)</code>, <code>replaceState(state, player)</code></dt>
@@ -174,7 +174,7 @@ minnie.pushState(next.state, next.player);</code></pre>
         <dt><code>p1</code>, <code>p2</code>, <code>aiPlayer</code>, <code>isAiTurn()</code></dt>
         <dd>Who plays each side (set them and the control bar follows), which players MinnieMax plays (0 for neither, 3 for both), and whether it's working out its move right now: don't take moves from the board then.</dd>
         <dt><code>shouldShowBestMove()</code>, <code>highlight</code></dt>
-        <dd>Whether to show the best move now: the control bar's <em>Highlight best move</em> checkbox is ticked and a player on Manual is to move. It's grayed out while MinnieMax plays both sides. <code>highlight</code> reads or sets the checkbox from code.</dd>
+        <dd>Whether to show the best move now: the control bar's <em>Highlight best move</em> checkbox is ticked and a player on Manual is to move. The checkbox is grayed out while MinnieMax plays both sides. <code>highlight</code> reads or sets the checkbox from code.</dd>
         <dt><code>isDrawByRepetition()</code></dt>
         <dd>Whether the same position has come up three times, which makes the game a draw, so a game where pieces move back and forth can't go round in circles forever. Treat it as over. MinnieMax itself plays another move, at random, rather than make the third time.</dd>
         <dt><code>history</code></dt>
@@ -189,9 +189,12 @@ minnie.pushState(next.state, next.player);</code></pre>
         <p>The game helpers in <a href="https://bracketdash.github.io/hatchlings/">Hatchlings</a> all think with MinnieMax:</p>
         <ul class="projects">
           <li><a href="https://bracketdash.github.io/hatchlings/apps/boop/">Boop</a></li>
+          <li><a href="https://bracketdash.github.io/hatchlings/apps/checkers/">Checkers</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/connect-four/">Connect Four</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/dots-and-boxes/">Dots and Boxes</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/gobblet/">Gobblet Gobblers</a></li>
+          <li><a href="https://bracketdash.github.io/hatchlings/apps/gomoku/">Gomoku</a></li>
+          <li><a href="https://bracketdash.github.io/hatchlings/apps/hex/">Hex</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/mancala-helper/">Mancala</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/pentago/">Pentago</a></li>
           <li><a href="https://bracketdash.github.io/hatchlings/apps/quarto/">Quarto</a></li>

@@ -457,6 +457,11 @@ function fakeStorage() {
   check("with extra turns, it keeps moving until the turn passes", await until(() => !extra.isAiTurn()), extra.history);
   check("each of its moves is a step", extra.history.slice(0, -1).every((step) => step.player === 1), extra.history);
 
+  // With no isGameOver, the game ends when the player to move has no moves: then it isn't MinnieMax's turn.
+  const stuck = engine(noEnd, { initialState: 1, ...exactly(2), p2: "medium" });
+  stuck.pushState(0, 2);
+  eq("with no isGameOver, a player with no moves has no turn to take", stuck.isAiTurn(), false);
+
   const deeper = engine(nim, { initialState: 9, maxMovesAhead: 4, efforts: { medium: Infinity, high: 5 }, p1: "medium" });
   deeper.p1 = "high";
   check("changing its effort while it thinks: it starts again, and still moves", await until(() => deeper.getState().state === 8), deeper.history);
