@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.0.1] - 2026-12-20
+
 ### Changed
 
 - **MinnieMax is on npm**: `npm install minnie-max`. The docs now install from npm, and their CDN links use jsDelivr's npm address (`cdn.jsdelivr.net/npm/minnie-max@7/…`).
@@ -44,5 +46,6 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
 
-[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...HEAD
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...HEAD
+[7.0.1]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/bracketdash/minnie-max/compare/v6.2.1...v7.0.0

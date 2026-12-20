@@ -1,6 +1,6 @@
 {
   "name": "minnie-max",
-  "version": "7.0.0",
+  "version": "7.0.1",
   "description": "A look-ahead engine for two-player games: describe the rules, and it suggests the best move, plays either side, and keeps the game saved. With an optional control bar element. No build step, no dependencies.",
   "keywords": [
     "minimax",
