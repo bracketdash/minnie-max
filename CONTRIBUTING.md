@@ -51,7 +51,7 @@ CI fails if Prettier would change anything, if `custom-elements.json` or `types/
 npm run release            # asks which version; or: npm run release -- minor
 ```
 
-release-it runs every check, bumps the version in `package.json`, writes it into the files that show it (`tools/version.mjs`), moves the "Unreleased" notes in `CHANGELOG.md` under the new version, commits, tags `vX.Y.Z`, pushes and makes the GitHub release. Publishing to npm is off until MinnieMax goes on npm: then set `"publish": true` under `npm` in `.release-it.json`, after `npm login`. It needs a clean `main` and a `GITHUB_TOKEN` (`GITHUB_TOKEN=$(gh auth token) npm run release`). Add `--dry-run` to see what it would do.
+release-it runs every check, bumps the version in `package.json`, writes it into the files that show it (`tools/version.mjs`), moves the "Unreleased" notes in `CHANGELOG.md` under the new version, commits, tags `vX.Y.Z`, pushes and makes the GitHub release. It doesn't publish to npm, since npm asks for a code from an authenticator. After the release, run `npm publish`, signed in with `npm login`. jsDelivr and unpkg pick the new version up from npm by themselves. The release needs a clean `main` and a `GITHUB_TOKEN` (`GITHUB_TOKEN=$(gh auth token) npm run release`). Add `--dry-run` to see what it would do.
 
 ## Writing style
 

@@ -16,7 +16,7 @@ A look-ahead engine for two-player, turn-based games with no hidden information 
 
 ## Getting started
 
-Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max.js) and [`minnie-max-controls.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max-controls.js) and put them next to your page. Or link them through jsDelivr: `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@7/minnie-max.js` and `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@7/minnie-max-controls.js`.
+Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max.js) and [`minnie-max-controls.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max-controls.js) and put them next to your page. Or link them through jsDelivr: `https://cdn.jsdelivr.net/npm/minnie-max@7/minnie-max.js` and `https://cdn.jsdelivr.net/npm/minnie-max@7/minnie-max-controls.js`.
 
 ```html
 <minnie-max-controls></minnie-max-controls>
@@ -58,10 +58,8 @@ That's a whole game: MinnieMax plays whichever side the control bar says, at Low
 
 ### With npm
 
-MinnieMax isn't on npm yet. Until it is, install it from GitHub:
-
 ```sh
-npm install github:bracketdash/minnie-max
+npm install minnie-max
 ```
 
 ```js

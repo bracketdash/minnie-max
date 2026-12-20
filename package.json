@@ -103,5 +103,8 @@
     "svelte": "^5.62.0",
     "typescript": "^7.1.2",
     "vue": "^3.5.48"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -70,7 +70,7 @@
           >minnie-max-controls.js</a
         >
         and put them next to your page, or link them through jsDelivr:
-        <code>https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@7/minnie-max.js</code> and the same for
+        <code>https://cdn.jsdelivr.net/npm/minnie-max@7/minnie-max.js</code> and the same for
         <code>minnie-max-controls.js</code>. A page that uses them works opened straight from disk.
       </p>
       <pre tabindex="0"><code>&lt;minnie-max-controls&gt;&lt;/minnie-max-controls&gt;
@@ -107,8 +107,8 @@
       <pre tabindex="0"><code>const next = minnie.getNextState({ ...minnie.getState(), move });
 minnie.pushState(next.state, next.player);
 </code></pre>
-      <p>With npm (MinnieMax isn&#39;t on npm yet, so for now it installs from GitHub):</p>
-      <pre tabindex="0"><code>npm install github:bracketdash/minnie-max
+      <p>With npm:</p>
+      <pre tabindex="0"><code>npm install minnie-max
 </code></pre>
       <pre tabindex="0"><code>import MinnieMax from &quot;minnie-max&quot;;
 import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; leave it out for the engine alone

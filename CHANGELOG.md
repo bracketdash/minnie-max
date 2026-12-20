@@ -8,6 +8,10 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ### Changed
 
+- **MinnieMax is on npm**: `npm install minnie-max`. The docs now install from npm, and their CDN links use jsDelivr's npm address (`cdn.jsdelivr.net/npm/minnie-max@7/…`).
+
+### Changed
+
 - The site: long links wrap on phones instead of widening the page, and the home page leaves the reference to the guide instead of repeating it.
 
 ## [7.0.0] - 2026-12-20
