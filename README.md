@@ -164,71 +164,22 @@ engine.getScoredMoves(state, 1).then((moves) => console.log(moves[0]));
 
 That's how the tests run, and how a game's own tests can check the advice. To check it against a plain search at an exact depth, take away the time limit and cap the depth instead: `{ maxMovesAhead: 6, efforts: { medium: Infinity } }` looks exactly 6 moves ahead however long it takes.
 
-## Upgrading from version 5
-
-Version 6 swaps the "You play" and Effort rows for a row for each player, so each side MinnieMax plays can have its own effort, and each row has its own thinking orb.
-
-- **`aiPlayer` is read only, and not in the config.** Choose who plays each side with `p1` and `p2`: `"manual"`, `"low"`, `"medium"` or `"high"`. A config with `aiPlayer` in it, or setting `minnie.aiPlayer`, throws an error that says so. Reading `minnie.aiPlayer` works as before (`0`, `1`, `2` or `3`), so pages that check it need no change.
-- **`effort` is now only how hard suggestions think**, for players on Manual and for searches with no control bar. It's no longer in the control bar or saved, and a config's `effort` still works. The effort for a side MinnieMax plays is that side's own `p1` or `p2`; `getTimeLimit(player)` gives the time a search for that player gets.
-- **Saved choices carry over.** A game last played with version 5 starts with the players MinnieMax played at the effort that was saved, and the rest on Manual. From then on they're saved under the key plus `-p1` and `-p2`; `-ai` and `-effort` are no longer written.
-- **The control bar** has `.players` (`::part(players)`) with a `.player` row for each (`::part(player)`, `data-player` 1 or 2), each with its own `.thinking-orb`. Its choices are buttons with `data-side` (`manual`, `low`, `medium`, `high`). `.play-as`, `.effort` and `data-ai` are gone.
-- **Coming from 5.0 or 5.1**, see also the next section: show a draw when `isDrawByRepetition()` is true.
-
-## Upgrading from version 5.1
-
-Copy in the new file, then, wherever the page decides whether the game is over, add `minnie.isDrawByRepetition()`: show that it's a draw because the same position came up three times, and take no more moves from the board (Undo and New Game still work). Games whose positions can never come back need nothing.
-
-## Upgrading from version 4
-
-Version 5 swaps "Think N moves ahead" and the Speed row for one Effort choice, which sets both how far MinnieMax looks (as far as it gets in the time) and how long its own moves take.
-
-- **`movesAhead`, `timeLimit` and `aiDelay` are gone.** Take them out of the config; use `effort` (and `efforts`, to change the times) instead. `minnie.movesAhead` and `minnie.aiDelay` become `minnie.effort`. `MinnieMax.speeds` becomes `MinnieMax.efforts`.
-- **`depth` still says how far it looked**, so a hint like "looking 6 moves ahead" keeps working, though the number now depends on the time.
-- **Setting `minnie.effort` runs `onChange`**, as the control bar always did for its depth.
-- **A search can now come back `null` partway through**, when the game changes while it thinks, not only before it starts. Pages that already ignore `null` need no change.
-- **`players` can go** (since 5.1). The "You play" choice is there for every game, labeled Both, P1, P2 and Neither; `playAs: false` leaves it out.
-- **Tests that need an exact depth** use `maxMovesAhead` with no time limit: `{ maxMovesAhead: 6, efforts: { medium: Infinity } }`.
-- **The control bar** has an Effort row (`.effort`, `::part(effort)`) with the thinking orb beside it. The stepper (`.up`, `.down`, `.value`, `::part(value)`, `::part(depth)`) and the Speed row (`::part(speed)`) are gone. Saved speeds (the key plus `-speed`) are no longer read.
-
-## Upgrading from version 3
-
-Most version 3 games run unchanged. To make the most of version 4:
-
-- **`pushState` now runs `onChange`**, and `onChange` runs once at the start. Remove any `minnie.onChange({ minnie })` calls of your own, or the board is drawn twice.
-- **Stale answers are handled for you.** `getScoredMoves` resolves to `null` when the game changed before it started, so a "which request is this" counter can go. Check for `null` instead.
-- **Use the methods instead of reaching in.** `minnie.history[...] = step` becomes `replaceState`. Setting `minnie.movesAhead` now updates the control bar, so code that wrote to the shadow DOM can go. Checks of the saved game in `onReady` can move to `isValidState`.
-- **New names**: `movesAhead` for `initialMovesAhead` (version 5 then replaced both with `effort`), and `lastPlayer` for `currPlayer` in `getStateScore` (the old name still works).
-- **The engine on its own** is `new MinnieMax({ ... })` without `el`. `MinnieMax.prototype.getScoredMoves.call(...)` no longer works.
-- **A finished game** gets `[]` from `getScoredMoves`, so you don't need to check `isGameOver` before asking.
-- **A home-made time limit** (like Quixo's) can go: in version 5 every search has one, set by the effort.
-- **The control bar** uses real buttons now: keyboard and screen-reader friendly, with Undo Move and ▼ disabled when they can't do anything. The class names (`.up`, `.down`, `.value`, `.reset`, `.undo`, `.thinking-orb`) are the same.
-
 ## Tests
 
 ```
 node test.js
 ```
 
-The tests check the engine against a plain minimax with no pruning on 60 random games, which include extra turns, early ends and dead ends. They run the plain engine and the engine with `getStateKey`. They also solve Nim, and check the efforts (the time limit, Low against High, `maxMovesAhead`), that the page gets a turn every few milliseconds even during a long first pass (and that stopping for it, or forgetting positions, never changes an answer), the game history, saving and loading (full storage, no storage, broken saves), the error messages, and playing against MinnieMax: its moves, extra turns, undo, switching sides mid-game, playing both sides, each side's own effort and how long it takes over a move, saving the choices (and carrying over version 5's), *Highlight best move*, and moves dropped when the game changes first. They also check the draw by repetition, and that MinnieMax steers clear of it in its own play.
+They check the engine against a plain minimax with no pruning on random games (extra turns, early ends and dead ends included), and cover the efforts, giving the page its turns, saving, playing against MinnieMax, *Highlight best move* and the draw by repetition.
 
 ## Version history
 
-- **6.2.1:** a fix for games with no `isGameOver`, whose game ends when the player to move has no moves: `isAiTurn()` stayed true there, so a page could lock its board on "thinking" with nothing happening. It now needs the player to move to have a move. Docs and the site brought up to date.
-- **6.2.0:** MinnieMax never freezes the page while it thinks. A search used to run a whole pass (1 move ahead, 2, 3...) without a break, which on High held taps, menus and drawing for 2 to 4 seconds at a time; now it gives the page a turn about every 10 milliseconds, even partway through a pass, at a cost of a few percent in speed. A change to the game stops a search at once rather than at the end of a pass. It also remembers at most a few hundred thousand positions, which keeps memory use and the browser's clean-up pauses small. `MinnieMax.sliceTime` and `MinnieMax.memoSize` are new. Nothing changes for pages.
-- **6.1.0:** a *Highlight best move* checkbox in the control bar, on its own line under the P1 and P2 rows. It's for whoever is on Manual, now also while MinnieMax plays the other side, and is grayed out while MinnieMax plays both. `highlight` (in the config and on the instance) and `shouldShowBestMove()` are new; a page that showed advice only when `aiPlayer` was 0 can ask `shouldShowBestMove()` instead. The choice is saved under the game's key plus `-highlight`.
-- **6.0.1:** MinnieMax moves once its search is done, after at least a third of a second (the new `minMoveTime`), instead of waiting out its effort's whole time. The effort is now the most it thinks over a move of its own, not the least, and a row's thinking orb stays lit for the whole of MinnieMax's turn (before, it went dark while MinnieMax waited).
-- **6.0.0:** a row for each player in place of "You play" and Effort: P1 and P2 each choose Manual, or Low, Mid or High for MinnieMax to play them, and each has its own thinking orb. `p1`, `p2`, `isAi()` and `getTimeLimit()` are new; `aiPlayer` is read only; `effort` now sets only how hard suggestions think. See "Upgrading from version 5".
-- **5.2.0:** no more going round in circles. The third time the same position comes up in play, the game is a draw (`isDrawByRepetition()`): pages should show the draw and take no more moves. MinnieMax steers clear of it: a line back to a position the game has already been in scores as a draw, and when its own best move would make the third time, it plays another move at random so the game goes on. See "Upgrading from version 5.1".
-- **5.1.0:** the "You play" choice is the same in every game, Both, P1, P2 or Neither, and is there without any setup: `players` is no longer needed (and no longer read). `playAs: false` leaves it out.
-- **5.0.0:** one Effort choice (Low, Medium, High) in place of "Think N moves ahead" and the Speed row. Each effort is a time limit (450, 900 and 4600 milliseconds by default, changeable with `efforts`): MinnieMax looks as many moves ahead as it can in that time, and takes at least that long over a move of its own. `movesAhead`, `timeLimit` and `aiDelay` are gone from the config; `maxMovesAhead` caps the depth for tests. The page gets a turn between passes, and a search the game has moved on from stops early with `null`. See "Upgrading from version 4".
-- **4.3.0:** quicker speeds: Normal is now 1 second a move (the default) and Fast half a second; Slow stays at 3 seconds. A speed saved from an older version that is no longer offered goes back to Normal.
-- **4.2.0:** watch MinnieMax play itself: `aiPlayer` 3 plays both sides, with a Neither choice in the control bar. A Speed row (Slow, Normal, Fast: `MinnieMax.speeds`) sets `aiDelay`, which is now saved and defaults to 2 seconds instead of half a second, so every move MinnieMax makes is easy to follow.
-- **4.1.0:** play against MinnieMax: `players` adds a "You play" choice to the control bar, and `aiPlayer`, `aiDelay` and `isAiTurn()` let MinnieMax play one side by itself. Undo goes back to your last turn when it does.
-- **4.0.0:** adds `timeLimit`, `undo`, `newGame`, `replaceState`, `isValidState` and a `movesAhead` that updates the control bar. Stale requests are skipped, errors reject, and the engine works without `el`. The control bar uses real buttons. Adds `demo.html` and the MinnieMax site.
-- **3.0.1:** fixes the engine on a plain object (the way to use it without a page back then).
-- **3.0.0:** alpha-beta pruning, exact scores for every move, extra turns, `getStateKey`, Node support, `MinnieMax.version`, design-system styling, tests.
-- **2.1.0:** `currPlayer` for `getStateScore`.
-- **2.0.0 and earlier:** the look-ahead engine and the control bar.
+Every release's notes are on [GitHub](https://github.com/bracketdash/minnie-max/releases). In short:
+
+- **6:** a row for each player (Manual, Low, Mid or High), each with its own thinking orb; *Highlight best move* (6.1); it never freezes the page while it thinks (6.2).
+- **5:** an effort (a time limit) in place of a fixed depth; the draw by repetition (5.2).
+- **4:** play against MinnieMax, and an engine that works without a page.
+- **3:** alpha-beta pruning, exact scores for every move, extra turns, Node support and tests.
 
 ## Example projects
 
