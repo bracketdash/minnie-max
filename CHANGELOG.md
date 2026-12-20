@@ -6,6 +6,10 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+### Changed
+
+- **The docs site's theme switch has a system mode**: it moves through light, dark and system (follow the device), which is where everyone starts, and a tooltip says the mode and what a tap does next ("Light mode — click for dark"). The examples get the same from Playset's `<ps-theme-toggle>`.
+
 ## [7.0.1] - 2026-12-20
 
 ### Changed
