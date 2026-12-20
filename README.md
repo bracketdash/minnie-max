@@ -16,7 +16,7 @@ A look-ahead engine for two-player, turn-based games with no hidden information 
 
 ## Getting started
 
-Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max.js) and [`minnie-max-controls.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max-controls.js) and put them next to your page. Or link them through jsDelivr: `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@6/minnie-max.js` and `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@6/minnie-max-controls.js`.
+Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max.js) and [`minnie-max-controls.js`](https://raw.githubusercontent.com/bracketdash/minnie-max/main/minnie-max-controls.js) and put them next to your page. Or link them through jsDelivr: `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@7/minnie-max.js` and `https://cdn.jsdelivr.net/gh/bracketdash/minnie-max@7/minnie-max-controls.js`.
 
 ```html
 <minnie-max-controls></minnie-max-controls>

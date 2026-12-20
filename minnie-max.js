@@ -1,4 +1,4 @@
-/*! MinnieMax v6.2.1: a look-ahead engine for two-player games. MIT License.
+/*! MinnieMax v7.0.0: a look-ahead engine for two-player games. MIT License.
    https://github.com/bracketdash/minnie-max (the guide: https://bracketdash.github.io/minnie-max/)
 
    const minnie = new MinnieMax({
@@ -23,7 +23,7 @@
   "use strict";
 
   class MinnieMax {
-    static version = "6.2.1";
+    static version = "7.0.0";
 
     /**
      * Draws the control bar for a MinnieMax in an element: (minnie, el) => void. Null until

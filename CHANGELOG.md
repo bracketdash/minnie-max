@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-20
+
 ### Changed
 
 - **MinnieMax is now two files.** `minnie-max.js` is the engine alone: it never touches the page, so it runs the same in a browser, in Node and in a worker. The control bar moved to `minnie-max-controls.js`. A page that passes `el` loads both, the engine first; without the second file, `el` throws an error that says so.
@@ -33,3 +35,6 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 2. Rename any `--hl-*` properties you set for the bar to `--minniemax-*`.
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
+
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...HEAD
+[7.0.0]: https://github.com/bracketdash/minnie-max/compare/v6.2.1...v7.0.0
