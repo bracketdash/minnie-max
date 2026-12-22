@@ -610,6 +610,7 @@
   const element = hasDom ? MinnieMaxControls : null;
   const api = { version: VERSION, MinnieMaxControls: element, mount, bindSeats, labels: { ...LABELS }, plugin };
   if (typeof module === "object" && module.exports) module.exports = api;
+  MinnieMax.controls = api; // where minnie-max-controls.mjs finds it
   root.MinnieMaxControls = element;
   (root.PlaysetPlugins = root.PlaysetPlugins || []).push(plugin);
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -67,6 +67,9 @@ test("the controls load without a page, and do nothing there", async () => {
   const mod = await import("../minnie-max-controls.mjs");
   assert.equal(mod.mount, controls.mount);
   assert.equal(mod.default, null);
+  assert.equal(mod.version, pkg.version);
+  assert.equal(mod.plugin, controls.plugin);
+  assert.deepEqual(mod.labels, controls.labels);
 });
 
 test("with Playset, both are plugins", () => {

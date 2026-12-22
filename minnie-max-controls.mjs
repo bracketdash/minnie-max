@@ -2,9 +2,6 @@
 import "./minnie-max.mjs";
 import "./minnie-max-controls.js";
 
-const MinnieMax = globalThis.MinnieMax;
-const MinnieMaxControls = globalThis.MinnieMaxControls;
-const mount = MinnieMax.mount;
-const bindSeats = MinnieMax.bindSeats;
+const { MinnieMaxControls, mount, bindSeats, plugin, version, labels } = globalThis.MinnieMax.controls;
 export default MinnieMaxControls;
-export { MinnieMaxControls, mount, bindSeats };
+export { MinnieMaxControls, mount, bindSeats, plugin, version, labels };
