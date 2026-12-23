@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-23
+
 ### Added
 
 - **`getSuggestions()`**: the moves to show on the board now, best first, or `null` when there are none to show: _Highlight best move_ is off, it's MinnieMax's turn, the game is over, or it changed while MinnieMax was thinking. One call in place of the checks a page used to write around `getScoredMoves()`, which works as before.
@@ -62,7 +64,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
 
-[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.2...HEAD
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.1.0...HEAD
+[7.1.0]: https://github.com/bracketdash/minnie-max/compare/v7.0.2...v7.1.0
 [7.0.2]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...v7.0.2
 [7.0.1]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/bracketdash/minnie-max/compare/v6.2.1...v7.0.0
