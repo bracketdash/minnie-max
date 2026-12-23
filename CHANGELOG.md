@@ -6,6 +6,12 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+### Added
+
+- **`getSuggestions()`**: the moves to show on the board now, best first, or `null` when there are none to show: _Highlight best move_ is off, it's MinnieMax's turn, the game is over, or it changed while MinnieMax was thinking. One call in place of the checks a page used to write around `getScoredMoves()`, which works as before.
+- **Editing the board.** `startEditing()` gives the page a draft to change (also at `editing`), and `stopEditing()` puts it into the game as a step Undo can take back. The game waits meanwhile, and a move, Undo or New Game drops the draft. `cancelEditing()` drops it too, and `switchTurn()` gives the turn to the other player, in the draft or in the game. [The guide](https://bracketdash.github.io/minnie-max/guide.html#editing-the-board) has an example.
+- **`MinnieMax.readScore(entry, winScore)`** says whether a scored move wins, loses or neither, and how many moves away that is.
+
 ## [7.0.2] - 2026-12-23
 
 ### Fixed

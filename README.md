@@ -38,9 +38,8 @@ Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-
     // Runs at the start and after every change: draw the board, then ask for advice.
     onChange: ({ minnie }) => {
       draw(minnie.getState());
-      if (!minnie.shouldShowBestMove()) return; // "Highlight best move" is off, or MinnieMax is to move
-      minnie.getScoredMoves().then((moves) => {
-        if (moves && moves.length) highlight(moves[0].move); // moves[0] is the best
+      minnie.getSuggestions().then((moves) => {
+        if (moves) highlight(moves[0].move); // moves[0] is the best; null when there's nothing to show
       });
     },
   });

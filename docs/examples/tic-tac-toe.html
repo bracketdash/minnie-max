@@ -167,13 +167,15 @@
             return (statusEl.textContent = "Your move, " + MARK[player].toUpperCase() + "."); // "Highlight best move" is off
           statusEl.textContent = MARK[player].toUpperCase() + " to move. Thinking…";
 
-          minnie.getScoredMoves().then((moves) => {
+          minnie.getSuggestions().then((moves) => {
             if (!moves) return; // the board changed while it was waiting to think
             statusEl.textContent = MARK[player].toUpperCase() + " to move. The best move is highlighted.";
             squares[moves[0].move].classList.add("best");
-            for (const { move, score } of moves) {
+            for (const entry of moves) {
+              const { move } = entry;
+              const { outcome } = MinnieMax.readScore(entry, WIN);
               const label = document.createElement("small");
-              label.textContent = score > WIN / 2 ? "win" : score < -WIN / 2 ? "lose" : "draw";
+              label.textContent = outcome === "even" ? "draw" : outcome;
               squares[move].appendChild(label);
               squares[move].setAttribute("aria-label", label.textContent + ", square " + (move + 1));
             }

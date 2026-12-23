@@ -1,5 +1,5 @@
 // Type-checked by `npm run check:types` (tsc --noEmit); never run.
-import MinnieMax, { type ScoredMove, type Side, type Step } from "minnie-max";
+import MinnieMax, { type Draft, type Reading, type ScoredMove, type Side, type Step } from "minnie-max";
 import MinnieMaxControls, { bindSeats, mount, type Labels } from "minnie-max/controls";
 import type { CustomElements } from "minnie-max/types/jsx";
 
@@ -27,12 +27,23 @@ minnie.getScoredMoves().then((moves) => {
   const best: ScoredMove<Square> | undefined = moves?.[0];
   return best ? best.move + best.score + best.depth : 0;
 });
+minnie.getSuggestions().then((moves) => {
+  const reading: Reading | null = moves && MinnieMax.readScore(moves[0], 1000);
+  return reading?.outcome === "win" ? reading.moves : 0;
+});
+const draft: Draft<Board> = minnie.startEditing();
+draft.state = "x........";
+minnie.startEditing({ marks: ["x"] }).state.marks.push("o");
+minnie.switchTurn();
+const kept: boolean = minnie.stopEditing(draft.state, draft.player) || minnie.cancelEditing();
 const side: Side = minnie.p1;
 minnie.p1 = "low";
 const stop: () => void = minnie.on("thinking", ({ minnie, type }) => minnie.isThinking(1) && type === "thinking");
 stop();
 const flags: boolean[] = [minnie.canUndo(), minnie.isAiTurn(), minnie.shouldShowBestMove(), minnie.undo()];
 const version: string = MinnieMax.version;
+// @ts-expect-error: a state is a string here
+minnie.stopEditing(5);
 // @ts-expect-error: not a side
 minnie.p2 = "expert";
 // @ts-expect-error: a move is a number here

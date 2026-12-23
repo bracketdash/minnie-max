@@ -48,6 +48,7 @@
           <li><a href="#options">Options</a></li>
           <li><a href="#asking-for-advice">Asking for advice</a></li>
           <li><a href="#playing-against-minniemax">Playing against MinnieMax</a></li>
+          <li><a href="#editing-the-board">Editing the board</a></li>
           <li><a href="#going-round-in-circles">Going round in circles</a></li>
           <li><a href="#the-game">The game</a></li>
           <li><a href="#the-control-bar">The control bar</a></li>
@@ -92,9 +93,8 @@
     // Runs at the start and after every change: draw the board, then ask for advice.
     onChange: ({ minnie }) =&gt; {
       draw(minnie.getState());
-      if (!minnie.shouldShowBestMove()) return; // &quot;Highlight best move&quot; is off, or MinnieMax is to move
-      minnie.getScoredMoves().then((moves) =&gt; {
-        if (moves &amp;&amp; moves.length) highlight(moves[0].move); // moves[0] is the best
+      minnie.getSuggestions().then((moves) =&gt; {
+        if (moves) highlight(moves[0].move); // moves[0] is the best; null when there&#39;s nothing to show
       });
     },
   });
@@ -328,6 +328,18 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
       </div>
       <h2 id="asking-for-advice">Asking for advice</h2>
       <p>
+        <strong><code>getSuggestions()</code></strong> is what most pages need: a Promise of the moves to show on the
+        board now, best first, or <code>null</code> when there are none to show. That&#39;s when
+        <em>Highlight best move</em> is off, it&#39;s MinnieMax&#39;s own turn, the board is being edited, the game is
+        over, or it changed while MinnieMax was thinking. Ask in <code>onChange</code>, which runs again after every
+        change, and an old answer never lands on a new board:
+      </p>
+      <pre tabindex="0"><code>onChange: ({ minnie }) =&gt; {
+  draw(minnie, null);
+  minnie.getSuggestions().then((moves) =&gt; moves &amp;&amp; draw(minnie, moves));
+},
+</code></pre>
+      <p>
         <strong><code>getScoredMoves(state, player)</code></strong> returns a Promise of every legal move with its
         score, best first: <code>[{ move, score, depth }]</code>. <code>depth</code> is how many moves ahead it looked.
         The time is <code>getTimeLimit(player)</code>: that player&#39;s own effort when MinnieMax plays them, and
@@ -346,6 +358,21 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
           While it thinks, <code>isThinking(player)</code> is true, and that player&#39;s orb glows in the control bar.
         </li>
       </ul>
+      <h3 id="reading-a-score">Reading a score</h3>
+      <p>
+        If your game scores a win as one big number plus <code>movesRemaining</code>, and a loss as the opposite,
+        <code>MinnieMax.readScore(entry, winScore)</code> says what a scored move promises. Keep every other score well
+        below <code>winScore</code>.
+      </p>
+      <pre tabindex="0"><code>const { outcome, moves } = MinnieMax.readScore(scored[0], 1000);
+if (outcome === &quot;win&quot;) say(`Wins in ${moves} moves.`);
+</code></pre>
+      <p>
+        <code>outcome</code> is <code>&quot;win&quot;</code>, <code>&quot;lose&quot;</code> or
+        <code>&quot;even&quot;</code> for the player who makes the move. Even means neither, as far as it looked: the
+        <code>depth</code> of the entry says how far that was. <code>moves</code> is how many moves away the end is,
+        counting both players&#39; and this one, and 0 when it&#39;s even.
+      </p>
       <h2 id="playing-against-minniemax">Playing against MinnieMax</h2>
       <p>
         Each player, <code>p1</code> and <code>p2</code>, is <code>&quot;manual&quot;</code>,
@@ -368,8 +395,8 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
         </li>
         <li>
           <code>minnie.shouldShowBestMove()</code> is <code>true</code> when <em>Highlight best move</em> is on and the
-          player to move is on Manual. Ask it before asking for advice, and show the best move only when it&#39;s
-          <code>true</code>.
+          player to move is on Manual. <code>getSuggestions()</code> asks it for you; ask it yourself before showing the
+          answer from <code>getScoredMoves()</code>.
         </li>
         <li>
           <code>minnie.isDrawByRepetition()</code> is <code>true</code> once the same position has come up three times.
@@ -380,6 +407,44 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
           back too. While it plays both sides there&#39;s no turn of yours to go back to, so <code>canUndo()</code> is
           false.
         </li>
+      </ul>
+      <h2 id="editing-the-board">Editing the board</h2>
+      <p>
+        To let people set up a position by hand, a game from the table say, call <code>startEditing()</code>. It gives
+        you a draft, also at <code>minnie.editing</code>: a copy of the board as <code>state</code>, and who moves next
+        as <code>player</code>. Change it and draw it as you like. Nothing is saved until <code>stopEditing()</code>.
+      </p>
+      <pre
+        tabindex="0"
+      ><code>editButton.onclick = () =&gt; (minnie.editing ? minnie.stopEditing() : minnie.startEditing());
+turnButton.onclick = () =&gt; minnie.switchTurn(); // the draft&#39;s turn while editing, the game&#39;s otherwise
+
+function tapSquare(i) {
+  if (!minnie.editing) return play(i);
+  minnie.editing.state = nextMark(minnie.editing.state, i);
+  draw(minnie); // changing the draft doesn&#39;t run onChange
+}
+</code></pre>
+      <ul>
+        <li>
+          <strong>The game waits.</strong> While the board is being edited, MinnieMax makes no moves and
+          <code>getSuggestions()</code> gets <code>null</code>.
+        </li>
+        <li>
+          <strong>Undo works as people expect.</strong> A changed board becomes a new step, so Undo takes it back. If
+          only the turn changed, the current step is swapped. If nothing did, the game goes on as it was.
+        </li>
+        <li>
+          <strong>A move, Undo or New Game drops the draft</strong>, since the board it was made from is gone. So does
+          <code>cancelEditing()</code>, which leaves the game as it was. Changing who plays, the effort or
+          <em>Highlight best move</em> keeps it.
+        </li>
+        <li>
+          <strong>The draft can have a shape of its own.</strong> Pass one to <code>startEditing(draft)</code> if
+          another form is easier to edit. If the draft isn&#39;t a finished state, make one from it when you&#39;re
+          done: <code>stopEditing(state, player)</code>.
+        </li>
+        <li>If your state says whose turn it is, pass the matching one to <code>switchTurn(state)</code>.</li>
       </ul>
       <h2 id="going-round-in-circles">Going round in circles</h2>
       <p>
@@ -444,6 +509,24 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
               <td>Every step so far, oldest first. Read it freely; change it with the methods above.</td>
             </tr>
             <tr>
+              <th scope="row"><code>getSuggestions()</code>, <code>getScoredMoves()</code></th>
+              <td>
+                The moves to show now, and every move&#39;s score for any step. See
+                <a href="#asking-for-advice">Asking for advice</a>.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <code>startEditing(draft)</code>, <code>stopEditing(state, player)</code>, <code>cancelEditing()</code>,
+                <code>editing</code>
+              </th>
+              <td>Setting up the board by hand. See <a href="#editing-the-board">Editing the board</a>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>switchTurn(state)</code></th>
+              <td>Gives the turn to the other player, in the draft while the board is being edited.</td>
+            </tr>
+            <tr>
               <th scope="row"><code>p1</code>, <code>p2</code></th>
               <td>Who plays each side. Setting one saves it and runs <code>onChange</code>.</td>
             </tr>
@@ -495,6 +578,13 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
             <tr>
               <th scope="row"><code>MinnieMax.efforts</code></th>
               <td>The default times: <code>{ low: 450, medium: 900, high: 4600 }</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>MinnieMax.readScore(entry, winScore)</code></th>
+              <td>
+                Whether a scored move wins, loses or neither, and how many moves away that is. See
+                <a href="#reading-a-score">Reading a score</a>.
+              </td>
             </tr>
             <tr>
               <th scope="row"><code>MinnieMax.repeatsForDraw</code></th>

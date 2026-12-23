@@ -88,6 +88,7 @@
     #changes = 0; // counts changes to the game and to the choices, so a stale request can be skipped
     #searches = { 1: 0, 2: 0 }; // how many requests for each player are waiting or running, for their orbs
     #turn = null; // MinnieMax's own move in progress, { player, timer }: it keeps that row's orb lit
+    #edit = null; // the board being set up by hand, { draft, before }: see startEditing
     #listeners = { change: new Set(), thinking: new Set() }; // functions added with on()
     #moveSteps = new WeakMap(); // step → { prev, byMove }: whether a move led to it from prev
 
@@ -209,11 +210,11 @@
     }
 
     /**
-     * Should the page show the best move now? True when highlight is on and the
-     * player to move is on Manual. Ask it before asking for a suggestion, and before showing one.
+     * Should the page show the best move now? True when highlight is on, the player to move is on
+     * Manual, and the board isn't being edited. getSuggestions() asks it for you.
      */
     shouldShowBestMove() {
-      return this.#highlight && !this.isAi(this.getState().player);
+      return this.#highlight && !this.#edit && !this.isAi(this.getState().player);
     }
 
     /** How long a suggestion for a player on Manual thinks, in milliseconds: the effort's time. */
@@ -233,12 +234,13 @@
     /**
      * Is it MinnieMax's turn to move, in a game that isn't over? Then it's working out its move.
      * A game is over when isGameOver says so, when it's a draw by repetition, or when the player to
-     * move has no moves.
+     * move has no moves. While the board is being edited the game waits, so it's nobody's turn.
      */
     isAiTurn() {
       const { state, player } = this.getState();
       const minnie = this;
       return (
+        !this.#edit &&
         this.isAi(player) &&
         !this.isGameOver({ minnie, state }) &&
         !this.isDrawByRepetition() &&
@@ -300,6 +302,74 @@
       return this.#undoTo() >= 0;
     }
 
+    /* ---------- setting up the board by hand ---------- */
+
+    /**
+     * The board being edited, { state, player }, or null when it isn't. It's a draft: change it as
+     * you like (its player is who moves next) and draw it. Nothing is saved until stopEditing().
+     */
+    get editing() {
+      return this.#edit && this.#edit.draft;
+    }
+
+    /**
+     * Start editing the board, and return the draft (also at `editing`): a copy of the current
+     * state, or your own `draft` when another shape is easier to edit. The game waits meanwhile:
+     * MinnieMax makes no moves and gives no suggestions. A move, undo() or newGame() drops the
+     * draft; changing who plays, the effort or highlight keeps it. Runs onChange.
+     */
+    startEditing(draft) {
+      if (this.#edit) return this.editing;
+      const { state, player } = this.getState();
+      const start = draft === undefined ? copy(state) : draft;
+      this.#edit = { draft: { state: start, player }, before: { state: JSON.stringify(start), player } };
+      this.#changes++; // a suggestion still being worked out resolves to null
+      this.#announce();
+      this.#autoplay(); // drops a move MinnieMax was working out
+      return this.editing;
+    }
+
+    /**
+     * Finish editing and carry on with the game. A changed board becomes a new step, so Undo takes it back; when
+     * only the turn changed, the current step is swapped; when nothing did, the game goes on as it
+     * was. The draft is the new state, unless you pass one (tidied up, or made from a draft with a
+     * shape of its own). Returns false if the board wasn't being edited.
+     */
+    stopEditing(state, player) {
+      if (!this.#edit) return false;
+      const { draft, before } = this.#edit;
+      if (state === undefined) state = draft.state;
+      player = checkPlayer(player ?? draft.player);
+      const changed = JSON.stringify(draft.state) !== before.state;
+      if (changed) this.pushState(state, player);
+      else if (player !== before.player) this.replaceState(state, player);
+      else this.cancelEditing();
+      return true;
+    }
+
+    /** Stop editing and drop the draft: the game goes on as it was. Returns false if there was none. */
+    cancelEditing() {
+      if (!this.#edit) return false;
+      this.#edit = null;
+      this.#changes++;
+      this.#announce();
+      this.#autoplay();
+      return true;
+    }
+
+    /**
+     * Give the turn to the other player: the draft's while the board is being edited, and the game's
+     * otherwise. Pass a state when yours says whose turn it is and has to change too.
+     */
+    switchTurn(state) {
+      const step = this.#edit ? this.editing : this.getState();
+      const player = step.player === 1 ? 2 : 1;
+      if (!this.#edit) return this.replaceState(state === undefined ? step.state : state, player);
+      step.player = player;
+      if (state !== undefined) step.state = state;
+      this.#announce();
+    }
+
     /**
      * Is MinnieMax thinking for this player (1 or 2) now: working out its own move, or a suggestion
      * the page asked for? With no player, whether it's thinking at all. A control bar lights the
@@ -357,6 +427,30 @@
           }
         });
       });
+    }
+
+    /**
+     * The best moves to show on the board now, or null when there are none to show: getScoredMoves()
+     * for the current step, once shouldShowBestMove() says yes. It's also null when the game is over
+     * or changed before the answer was ready, so an old answer never lands on a new board. Ask in
+     * onChange, which runs again after every change.
+     */
+    async getSuggestions() {
+      if (!this.shouldShowBestMove()) return null;
+      const moves = await this.getScoredMoves();
+      return moves && moves.length > 0 ? moves : null;
+    }
+
+    /**
+     * What a scored move promises, for games that score a win as `winScore` plus movesRemaining (and
+     * a loss as the opposite), as MinnieMax advises: { outcome, moves }. `outcome` is "win", "lose"
+     * or "even" (neither, as far as it looked), for the player who makes the move. `moves` is how
+     * many moves away the end is, both players' counted and this one included; 0 when it's even.
+     */
+    static readScore({ score, depth }, winScore) {
+      if (!(winScore > 0)) throw new TypeError("MinnieMax: readScore() needs the score of a win, a number above 0.");
+      if (Math.abs(score) < winScore) return { outcome: "even", moves: 0 };
+      return { outcome: score > 0 ? "win" : "lose", moves: depth - (Math.abs(score) - winScore) };
     }
 
     /* ---------- thinking ---------- */
@@ -722,6 +816,7 @@
     }
 
     #gameChanged() {
+      this.#edit = null; // the draft was of the step before this one
       this.#changes++;
       this.#save();
       this.#announce();

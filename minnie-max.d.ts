@@ -74,6 +74,21 @@ export interface Config<State, Move> extends Rules<State, Move> {
   onReady?(args: { minnie: MinnieMax<State, Move> }): void;
 }
 
+/** The board being edited, from startEditing(). Change it as you like. */
+export interface Draft<State> {
+  state: State;
+  /** Who moves next. */
+  player: Player;
+}
+
+/** What a scored move promises, from MinnieMax.readScore(). */
+export interface Reading {
+  /** For the player who makes the move. "even" is neither, as far as it looked. */
+  outcome: "win" | "lose" | "even";
+  /** How many moves away the end is, both players' counted; 0 when it's even. */
+  moves: number;
+}
+
 /** What a function added with on() gets. */
 export interface MinnieMaxEvent<State, Move> {
   minnie: MinnieMax<State, Move>;
@@ -101,6 +116,11 @@ declare class MinnieMax<State = any, Move = any> {
   static sliceTime: number;
   /** How many positions a search remembers with getStateKey before it forgets the oldest. */
   static memoSize: number;
+  /**
+   * What a scored move promises, for games that score a win as `winScore` plus movesRemaining and
+   * a loss as the opposite.
+   */
+  static readScore(entry: { score: number; depth: number }, winScore: number): Reading;
   /** Draws the control bar for a game in an element. Null until minnie-max-controls.js is loaded. */
   static mount: ((minnie: MinnieMax, el: Element) => void) | null;
   /**
@@ -152,7 +172,7 @@ declare class MinnieMax<State = any, Move = any> {
   isAiTurn(): boolean;
   /** Has the current position come up three times? Then the game is a draw. */
   isDrawByRepetition(): boolean;
-  /** Should the page show the best move now: highlight is on and a player on Manual is to move. */
+  /** Should the page show the best move now: highlight is on, a player on Manual is to move, and nobody is editing. */
   shouldShowBestMove(): boolean;
   /** How long a search for this player thinks, in milliseconds. */
   getTimeLimit(player: Player): number;
@@ -172,6 +192,29 @@ declare class MinnieMax<State = any, Move = any> {
   /** Start again from initialState. */
   newGame(): void;
 
+  /** The board being edited, or null. Nothing in it is saved until stopEditing(). */
+  readonly editing: Draft<any> | null;
+  /**
+   * Start editing the board: a copy of the current state, or your own draft in any shape. The game
+   * waits meanwhile. A move, undo() or newGame() drops the draft. Runs onChange.
+   */
+  startEditing(): Draft<State>;
+  startEditing<Shape>(draft: Shape): Draft<Shape>;
+  /**
+   * Finish editing. A changed board becomes a new step, with this state and player (the draft's
+   * unless you say). False if the board wasn't being edited.
+   */
+  stopEditing(state?: State, player?: Player): boolean;
+  /** Stop editing and drop the draft. False if there was none. */
+  cancelEditing(): boolean;
+  /** Give the turn to the other player, in the draft while editing and in the game otherwise. */
+  switchTurn(state?: State): void;
+
+  /**
+   * The best moves to show now, best first, or null when there are none to show: highlight is off,
+   * it's MinnieMax's turn, the board is being edited, or the game is over or has changed since.
+   */
+  getSuggestions(): Promise<ScoredMove<Move>[] | null>;
   /**
    * Every legal move with its score, best first. With no arguments it scores the current step.
    * [] for a finished game; null if the game or a choice changed before it was done.

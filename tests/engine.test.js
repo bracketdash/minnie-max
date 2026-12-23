@@ -1084,6 +1084,123 @@ function fakeStorage() {
   ]);
   await rejects("isThinking checks the player", () => thinker.isThinking(3), /player must be 1 or 2/);
 
+  /* ---------- suggestions ---------- */
+
+  const advised = engine(nim, { initialState: 5, ...exactly(3) });
+  eq("getSuggestions: the scored moves", pairs(await advised.getSuggestions()), pairs(await advised.getScoredMoves()));
+  const outdated = advised.getSuggestions();
+  advised.pushState(4, 2);
+  eq("null once the game has changed", await outdated, null);
+  advised.highlight = false;
+  eq("null with highlight off", await advised.getSuggestions(), null);
+  advised.highlight = true;
+  advised.pushState(0, 1);
+  eq("null when the game is over", await advised.getSuggestions(), null);
+
+  eq(
+    "readScore: a win, a loss and neither",
+    [
+      MinnieMax.readScore({ score: 1002, depth: 5 }, 1000),
+      MinnieMax.readScore({ score: -1000, depth: 4 }, 1000),
+      MinnieMax.readScore({ score: 999, depth: 4 }, 1000),
+    ],
+    [
+      { outcome: "win", moves: 3 },
+      { outcome: "lose", moves: 4 },
+      { outcome: "even", moves: 0 },
+    ],
+  );
+  await rejects(
+    "readScore needs the score of a win",
+    () => MinnieMax.readScore({ score: 1, depth: 1 }),
+    /score of a win/,
+  );
+
+  /* ---------- editing ---------- */
+
+  const edited = [];
+  const desk = engine(nim, {
+    initialState: { n: 5 },
+    getMoves: ({ state }) => nim.getMoves({ state: state.n }),
+    getNextState: ({ state, player, move }) => ({ state: { n: state.n - move }, player: 3 - player }),
+    getStateScore: () => 0,
+    isGameOver: ({ state }) => state.n === 0,
+    onChange: ({ minnie }) => edited.push(minnie.editing && minnie.editing.player),
+    minMoveTime: 0,
+    ...exactly(2),
+  });
+  eq("not editing at first", [desk.editing, desk.stopEditing(), desk.cancelEditing()], [null, false, false]);
+  const waiting = desk.getSuggestions();
+  const draft = desk.startEditing();
+  eq("startEditing gives a copy of the board", [draft, desk.editing === draft], [{ state: { n: 5 }, player: 1 }, true]);
+  eq("runs onChange", edited, [null, 1]);
+  eq("and a suggestion on its way is dropped", await waiting, null);
+  check("starting twice keeps the draft", desk.startEditing() === draft);
+  draft.state.n = 9;
+  eq("the game keeps its own board", desk.getState().state, { n: 5 });
+  eq("no suggestions meanwhile", [desk.shouldShowBestMove(), await desk.getSuggestions()], [false, null]);
+  desk.p1 = "low";
+  eq("a new choice keeps the draft, and MinnieMax waits", [desk.editing === draft, desk.isAiTurn()], [true, false]);
+  desk.p1 = "manual";
+  desk.switchTurn();
+  eq("switchTurn turns the draft", [draft.player, desk.getState().player, edited.at(-1)], [2, 1, 2]);
+  check("stopEditing says it did", desk.stopEditing());
+  eq(
+    "a changed board is a new step",
+    [desk.history, desk.editing],
+    [
+      [
+        { state: { n: 5 }, player: 1 },
+        { state: { n: 9 }, player: 2 },
+      ],
+      null,
+    ],
+  );
+  desk.undo();
+  eq("which Undo takes back", desk.getState(), { state: { n: 5 }, player: 1 });
+
+  desk.startEditing();
+  desk.switchTurn();
+  desk.stopEditing();
+  eq("only the turn changed: the step is swapped", desk.history, [{ state: { n: 5 }, player: 2 }]);
+  desk.switchTurn();
+  eq("switchTurn without editing hands over the turn", desk.history, [{ state: { n: 5 }, player: 1 }]);
+  desk.switchTurn({ n: 4 });
+  eq("with another state when given one", desk.history, [{ state: { n: 4 }, player: 2 }]);
+
+  desk.pushState({ n: 3 }, 1);
+  desk.startEditing({ pile: "|||" }).state.pile = "||";
+  desk.stopEditing({ n: 2 }, 2);
+  eq("a draft in a shape of its own", desk.getState(), { state: { n: 2 }, player: 2 });
+  desk.startEditing({ pile: "||" });
+  desk.stopEditing({ n: 2, tidy: true });
+  eq("nothing changed: the step stays as it was", [desk.history.length, desk.getState().state], [3, { n: 2 }]);
+
+  for (const [name, act] of [
+    ["a move", () => desk.pushState({ n: 1 }, 1)],
+    ["undo", () => desk.undo()],
+    ["a swapped step", () => desk.replaceState({ n: 2 }, 1)],
+    ["a new game", () => desk.newGame()],
+  ]) {
+    desk.startEditing().state.n = 7;
+    act();
+    eq(name + " drops the draft", [desk.editing, desk.getState().state.n === 7], [null, false]);
+  }
+
+  desk.startEditing().state.n = 8;
+  desk.p1 = "low";
+  await new Promise((done) => setTimeout(done, 60));
+  eq("MinnieMax makes no move while the board is edited", [desk.history.length, desk.isThinking()], [1, false]);
+  check("cancelEditing says it did", desk.cancelEditing());
+  check("then MinnieMax plays on from the same board", await until(() => desk.history.length === 2));
+  check("without the edit", desk.getState().state.n < 5, desk.getState());
+  desk.newGame();
+  desk.startEditing(); // on MinnieMax's own turn: the move it was working out is dropped
+  await new Promise((done) => setTimeout(done, 60));
+  eq("editing on its turn stops its move", [desk.history.length, desk.isThinking()], [1, false]);
+  desk.stopEditing();
+  check("and it starts again after", await until(() => desk.history.length === 2));
+
   await rejects(
     "el without the controls file says what to load",
     () => engine(nim, { initialState: 5, el: {} }),

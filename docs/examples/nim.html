@@ -172,9 +172,8 @@
             ? "MinnieMax is thinking…"
             : "Tap a stone to take it and the ones after it.";
 
-        if (over || !minnie.shouldShowBestMove()) return;
-        minnie.getScoredMoves().then((moves) => {
-          if (!moves || !moves.length) return; // the game moved on while it was thinking
+        minnie.getSuggestions().then((moves) => {
+          if (!moves) return; // nothing to show, or the game moved on while it was thinking
           const { move, score } = moves[0];
           for (const stone of $("piles").querySelectorAll(`[data-pile="${move.pile}"]`))
             if (+stone.dataset.take <= move.take) stone.classList.add("is-best");

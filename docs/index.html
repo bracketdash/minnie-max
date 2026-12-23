@@ -174,9 +174,8 @@
     <span class="c">// Runs at the start and after every change.</span>
     onChange: ({ minnie }) =&gt; {
       draw(minnie.getState());
-      if (!minnie.shouldShowBestMove()) return; <span class="c">// "Highlight best move" is off</span>
-      minnie.getScoredMoves().then((moves) =&gt; {
-        if (moves &amp;&amp; moves.length) highlight(moves[0].move); <span class="c">// the best move</span>
+      minnie.getSuggestions().then((moves) =&gt; {
+        if (moves) highlight(moves[0].move); <span class="c">// the best move</span>
       });
     },
   });
