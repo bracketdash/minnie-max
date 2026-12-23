@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-23
+
 ### Added
 
 - **`forceHighlight`** keeps _Highlight best move_ on: its checkbox is ticked and grayed out, and `highlight` is always `true`. Give it `true`, or a sentence saying why, which the control bar shows as a tooltip and behind a small "?" that works by tap and by keyboard. The player's own choice is kept for when it's off again.
@@ -68,7 +70,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
 
-[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.1.0...HEAD
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.2.0...HEAD
+[7.2.0]: https://github.com/bracketdash/minnie-max/compare/v7.1.0...v7.2.0
 [7.1.0]: https://github.com/bracketdash/minnie-max/compare/v7.0.2...v7.1.0
 [7.0.2]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...v7.0.2
 [7.0.1]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...v7.0.1

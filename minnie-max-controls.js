@@ -1,4 +1,4 @@
-/*! MinnieMax controls v7.1.0: the control bar for a MinnieMax game. MIT License.
+/*! MinnieMax controls v7.2.0: the control bar for a MinnieMax game. MIT License.
    https://github.com/bracketdash/minnie-max (the guide: https://bracketdash.github.io/minnie-max/)
 
    <minnie-max-controls></minnie-max-controls>
@@ -25,7 +25,7 @@
   const MinnieMax = root.MinnieMax || (typeof require === "function" ? require("./minnie-max.js") : null);
   if (!MinnieMax) throw new Error("minnie-max-controls.js needs minnie-max.js: load it first.");
 
-  const VERSION = "7.1.0";
+  const VERSION = "7.2.0";
   const hasDom = typeof HTMLElement === "function" && typeof document === "object";
 
   /** The words on the bar. Change any with the element's `labels`. */

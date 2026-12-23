@@ -1,4 +1,4 @@
-// Type definitions for MinnieMax controls 7.1.0
+// Type definitions for MinnieMax controls 7.2.0
 // The <minnie-max-controls> element. Importing "minnie-max/controls" defines it.
 import MinnieMax, { type PlaysetPlugin } from "./minnie-max.js";
 
