@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.0.2] - 2026-12-23
+
 ### Fixed
 
 - `import { plugin, version, labels } from "minnie-max/controls"` works. The types listed them, but the ES module didn't export them.
@@ -54,6 +56,7 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
 
-[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...HEAD
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.0.2...HEAD
+[7.0.2]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...v7.0.2
 [7.0.1]: https://github.com/bracketdash/minnie-max/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/bracketdash/minnie-max/compare/v6.2.1...v7.0.0

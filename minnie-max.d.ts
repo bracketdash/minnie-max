@@ -1,4 +1,4 @@
-// Type definitions for MinnieMax 7.0.1
+// Type definitions for MinnieMax 7.0.2
 // The engine. The control bar's types are in minnie-max-controls.d.ts ("minnie-max/controls").
 
 /** A player: 1 moves first. */
