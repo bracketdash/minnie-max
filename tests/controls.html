@@ -186,6 +186,36 @@
             "in the rows' names too",
             named.shadowRoot.querySelector('.player[data-player="2"]').getAttribute("aria-label") === "Blue, player 2",
           );
+          minnie.p1 = minnie.p2 = "manual";
+          minnie.highlight = false;
+          minnie.forceHighlight = "Here to <show> it.";
+          const why = b.root.querySelector(".why");
+          const note = b.root.querySelector(".note");
+          check(
+            "forceHighlight ticks the checkbox and grays it out",
+            parts(bar).highlight.checked && parts(bar).highlight.disabled,
+          );
+          check(
+            "the reason is a tooltip, and closed",
+            b.root.querySelector(".highlight-row").title === "Here to <show> it." && !why.hidden && note.hidden,
+          );
+          why.click();
+          check(
+            "the ? opens it",
+            !note.hidden && note.textContent === "Here to <show> it." && why.getAttribute("aria-expanded") === "true",
+          );
+          minnie.p1 = minnie.p2 = "low";
+          check("there's no ? with MinnieMax on both sides", why.hidden && note.hidden);
+          minnie.p1 = minnie.p2 = "manual";
+          minnie.forceHighlight = true;
+          check("without a sentence there's no ?", why.hidden && note.hidden && parts(bar).highlight.disabled);
+          minnie.forceHighlight = false;
+          check(
+            "and off, the player's choice is back",
+            !parts(bar).highlight.checked && !parts(bar).highlight.disabled,
+          );
+          minnie.highlight = true;
+
           check("hide-highlight leaves out the checkbox", n.root.querySelector(".highlight").hidden);
           const red = game({ el: named, p1: "medium", p2: "manual", initialState: 0 });
           named.labels = { newGame: "Start over", medium: "Medium", p2: "<b>Blue</b>" };

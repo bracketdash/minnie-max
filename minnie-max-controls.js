@@ -38,6 +38,7 @@
     medium: "Mid",
     high: "High",
     highlight: "Highlight best move",
+    why: "Why is this always on?",
     newGame: "New Game",
     undo: "Undo Move",
   };
@@ -285,10 +286,45 @@
       display: flex;
       font-size: 14px;
       gap: 8px;
+      user-select: none;
+    }
+
+    .highlight-row {
+      align-items: center;
+      display: flex;
+      gap: 8px;
       justify-content: center;
       margin: 0 auto 16px;
-      user-select: none;
       width: fit-content;
+    }
+
+    /* With forceHighlight: a "?" beside the checkbox, and what it says. */
+    .why {
+      align-items: center;
+      background: var(--_surface);
+      border: 1px solid var(--_line-strong);
+      border-radius: 50%;
+      color: var(--_text);
+      display: inline-flex;
+      font-size: 13px;
+      font-weight: 600;
+      height: 24px;
+      justify-content: center;
+      padding: 0;
+      width: 24px;
+    }
+
+    .why:hover {
+      background: var(--_surface-2);
+    }
+
+    .note {
+      color: var(--_text);
+      font-size: 13px;
+      line-height: 1.45;
+      margin: -8px auto 16px;
+      max-width: 300px;
+      text-align: center;
     }
 
     .highlight input {
@@ -365,7 +401,11 @@
     return `<style>${STYLE}</style>
       <div class="players" part="players">${row(1, l.p1, "player 1, who moves first")}${row(2, l.p2, "player 2")}
       </div>
-      <label class="highlight" part="highlight"><input type="checkbox" /> ${l.highlight}</label>
+      <div class="highlight-row">
+        <label class="highlight" part="highlight"><input type="checkbox" /> ${l.highlight}</label>
+        <button type="button" class="why" part="why" aria-label="${l.why}" aria-expanded="false" aria-controls="note" hidden>?</button>
+      </div>
+      <p class="note" id="note" part="note" hidden></p>
       <div class="buttons">
         <button type="button" class="reset" part="button">${l.newGame}</button>
         <button type="button" class="undo" part="button">${l.undo}</button>
@@ -384,6 +424,7 @@
       this.labels = { ...LABELS };
       this.hidePlayers = false;
       this.hideHighlight = false;
+      this.showWhy = false; // is the reason for forceHighlight open?
       this.stop = [];
       shadow.addEventListener("change", (event) => {
         if (this.engine && event.target === this.parts.highlight) this.engine.highlight = event.target.checked;
@@ -394,6 +435,10 @@
         if (button.dataset.side) this.engine["p" + button.closest(".player").dataset.player] = button.dataset.side;
         else if (button.classList.contains("reset")) this.engine.newGame();
         else if (button.classList.contains("undo")) this.engine.undo();
+        else if (button.classList.contains("why")) {
+          this.showWhy = !this.showWhy;
+          this.render();
+        }
       });
       this.draw();
     }
@@ -412,6 +457,8 @@
         players: shadow.querySelector(".players"),
         highlightRow: shadow.querySelector(".highlight"),
         highlight: shadow.querySelector(".highlight input"),
+        why: shadow.querySelector(".why"),
+        note: shadow.querySelector(".note"),
         rows: { 1: row(1), 2: row(2) },
       };
       this.render();
@@ -436,7 +483,17 @@
       parts.reset.disabled = !engine;
       parts.highlight.checked = engine ? engine.highlight : false;
       // With neither player on Manual there's no one to show the best move to.
-      parts.highlight.disabled = !engine || (engine.isAi(1) && engine.isAi(2));
+      const unseen = !engine || (engine.isAi(1) && engine.isAi(2));
+      const force = engine ? engine.forceHighlight : false;
+      parts.highlight.disabled = unseen || !!force;
+      // The reason is a tooltip too, but only the "?" works by tap and by keyboard.
+      const reason = typeof force === "string" && !unseen && !this.hideHighlight ? force : "";
+      parts.highlightRow.title = reason;
+      parts.why.hidden = parts.why.disabled = !reason;
+      parts.why.title = reason;
+      parts.why.setAttribute("aria-expanded", String(this.showWhy));
+      parts.note.hidden = !reason || !this.showWhy;
+      parts.note.textContent = reason;
       for (const player of [1, 2]) {
         for (const button of parts.rows[player].choices) {
           button.disabled = !engine;
@@ -493,6 +550,8 @@
    * @csspart ai-label - The "AI" label over Low, Mid and High.
    * @csspart orb - A row's thinking orb.
    * @csspart highlight - The "Highlight best move" checkbox and its label.
+   * @csspart why - The "?" beside the checkbox, when the game's forceHighlight is a sentence.
+   * @csspart note - The sentence it opens.
    * @csspart button - New Game and Undo Move.
    * @cssprop --minniemax-accent - The thinking orb, the focus ring and the checkbox.
    * @cssprop --minniemax-ink - The chosen choice's text.
@@ -536,7 +595,7 @@
     }
 
     /**
-     * The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight,
+     * The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight, why,
      * newGame and undo; the rest keep their defaults.
      * @type {Record<string, string>}
      */

@@ -84,6 +84,7 @@
 
     #effort = "medium"; // how hard suggestions for a Manual player think
     #highlight = true; // is "Highlight best move" ticked?
+    #forceHighlight = false; // is it kept ticked? true, or a sentence saying why
     #sides = { 1: "manual", 2: "manual" }; // each player: "manual", or the effort MinnieMax plays them at
     #changes = 0; // counts changes to the game and to the choices, so a stale request can be skipped
     #searches = { 1: 0, 2: 0 }; // how many requests for each player are waiting or running, for their orbs
@@ -123,6 +124,7 @@
         this.#sides[player] = saved[player] ?? checkSide(config["p" + player] ?? "manual", "p" + player);
       const highlight = this.#loadSetting("-highlight");
       this.#highlight = typeof highlight === "boolean" ? highlight : checkHighlight(config.highlight ?? true);
+      this.#forceHighlight = checkForceHighlight(config.forceHighlight ?? false);
 
       if (this.el) {
         if (typeof MinnieMax.mount !== "function") throw new TypeError(NO_CONTROLS);
@@ -193,18 +195,36 @@
      * config says highlight: false. It's a choice for players on Manual: the page shows the best
      * move (and anything else it knows about each move) on their turns only while it's on. Setting
      * it saves it and runs onChange, so the page can show or hide the best move; like any change, it skips a
-     * suggestion still being worked out.
+     * suggestion still being worked out. While forceHighlight is on it's always true, and setting it does nothing.
      */
     get highlight() {
-      return this.#highlight;
+      return this.#highlight || !!this.#forceHighlight;
     }
 
     set highlight(on) {
       checkHighlight(on);
-      if (on === this.#highlight) return;
+      if (this.#forceHighlight || on === this.#highlight) return;
       this.#highlight = on;
       this.#changes++; // a suggestion still being worked out resolves to null
       this.#saveSetting("-highlight", on);
+      this.#announce();
+      this.#autoplay(); // a move MinnieMax was working out was dropped with the change: start it again
+    }
+
+    /**
+     * Keep the best move showing: true, or a sentence saying why. highlight is then always true, and
+     * the control bar's checkbox is ticked and grayed out, with the sentence behind a "?" beside it.
+     * The player's own choice is kept, for when this is false again.
+     */
+    get forceHighlight() {
+      return this.#forceHighlight;
+    }
+
+    set forceHighlight(force) {
+      checkForceHighlight(force);
+      if (force === this.#forceHighlight) return;
+      this.#forceHighlight = force;
+      this.#changes++; // a suggestion still being worked out resolves to null
       this.#announce();
       this.#autoplay(); // a move MinnieMax was working out was dropped with the change: start it again
     }
@@ -214,7 +234,7 @@
      * Manual, and the board isn't being edited. getSuggestions() asks it for you.
      */
     shouldShowBestMove() {
-      return this.#highlight && !this.#edit && !this.isAi(this.getState().player);
+      return this.highlight && !this.#edit && !this.isAi(this.getState().player);
     }
 
     /** How long a suggestion for a player on Manual thinks, in milliseconds: the effort's time. */
@@ -1016,6 +1036,14 @@
     if (typeof on !== "boolean")
       throw new TypeError(`MinnieMax: highlight must be true or false, not ${JSON.stringify(on)}.`);
     return on;
+  }
+
+  function checkForceHighlight(force) {
+    if (typeof force !== "boolean" && !(typeof force === "string" && force.trim()))
+      throw new TypeError(
+        `MinnieMax: forceHighlight must be true, false or a sentence saying why, not ${JSON.stringify(force)}.`,
+      );
+    return force;
   }
 
   function checkMinMoveTime(ms) {

@@ -64,6 +64,8 @@ export interface Config<State, Move> extends Rules<State, Move> {
   minMoveTime?: number;
   /** Whether "highlight best move" starts on. True unless you say; a saved choice wins. */
   highlight?: boolean;
+  /** Keep "highlight best move" on: true, or a sentence saying why for the control bar to show. False unless you say. */
+  forceHighlight?: boolean | string;
   /** Whether a control bar shows its P1 and P2 rows. True unless you say. */
   playAs?: boolean;
   /** Where the control bar is drawn: a <minnie-max-controls>, or any element. Needs minnie-max-controls.js. */
@@ -161,6 +163,8 @@ declare class MinnieMax<State = any, Move = any> {
   effort: Effort;
   /** Should the best move be shown to players on Manual? */
   highlight: boolean;
+  /** Is the best move always shown? true, or the sentence saying why. While it is, highlight is true and can't be changed. */
+  forceHighlight: boolean | string;
   /** The players MinnieMax plays, as one number: 0 for neither, 1 or 2, or 3 for both. */
   readonly aiPlayer: 0 | 1 | 2 | 3;
   /** The effort's time, in milliseconds. */

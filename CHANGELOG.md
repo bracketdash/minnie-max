@@ -6,6 +6,10 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+### Added
+
+- **`forceHighlight`** keeps _Highlight best move_ on: its checkbox is ticked and grayed out, and `highlight` is always `true`. Give it `true`, or a sentence saying why, which the control bar shows as a tooltip and behind a small "?" that works by tap and by keyboard. The player's own choice is kept for when it's off again.
+
 ## [7.1.0] - 2026-12-23
 
 ### Added

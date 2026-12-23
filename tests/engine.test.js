@@ -846,6 +846,34 @@ function fakeStorage() {
     engine(nim, { initialState: 12, localStorageKey: "nim", highlight: false }).shouldShowBestMove(),
     false,
   );
+  const alwaysLit = engine(nim, {
+    initialState: 12,
+    localStorageKey: "nim",
+    highlight: false,
+    forceHighlight: "To learn.",
+  });
+  eq(
+    "forceHighlight shows the best move whatever highlight says",
+    [alwaysLit.highlight, alwaysLit.shouldShowBestMove()],
+    [true, true],
+  );
+  alwaysLit.highlight = false;
+  eq("it can't be unticked", [alwaysLit.highlight, localStorage.getItem("nim-highlight")], [true, null]);
+  alwaysLit.p1 = "low";
+  check("MinnieMax's own turns still show nothing", !alwaysLit.shouldShowBestMove());
+  alwaysLit.p1 = "manual";
+  alwaysLit.forceHighlight = false;
+  eq("off again, the player's choice is back", [alwaysLit.forceHighlight, alwaysLit.highlight], [false, false]);
+  localStorage.items.clear();
+  for (const bad of [1, "", " ", null]) {
+    await rejects(
+      `forceHighlight can't be ${JSON.stringify(bad)}`,
+      () => {
+        alwaysLit.forceHighlight = bad;
+      },
+      /forceHighlight must be true, false or a sentence/,
+    );
+  }
   await rejects(
     "highlight must be true or false",
     () => engine(nim, { highlight: "yes" }),

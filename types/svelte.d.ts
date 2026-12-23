@@ -47,7 +47,7 @@ type MinnieMaxControlsProps = {
   /** The MinnieMax this bar controls. `new MinnieMax({ el: thisElement })` sets it; set it
 yourself to point the bar at another game, or to null to disconnect it. */
   "bind:engine"?: object | null;
-  /** The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight,
+  /** The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight, why,
 newGame and undo; the rest keep their defaults. */
   "bind:labels"?: Record<string, string>;
 };
@@ -77,6 +77,8 @@ export type CustomElements = {
    * - **ai-label** - The "AI" label over Low, Mid and High.
    * - **orb** - A row's thinking orb.
    * - **highlight** - The "Highlight best move" checkbox and its label.
+   * - **why** - The "?" beside the checkbox, when the game's forceHighlight is a sentence.
+   * - **note** - The sentence it opens.
    * - **button** - New Game and Undo Move.
    */
   "minnie-max-controls": Partial<MinnieMaxControlsProps & BaseProps & BaseEvents>;

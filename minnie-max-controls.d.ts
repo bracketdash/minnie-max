@@ -12,6 +12,8 @@ export interface Labels {
   medium: string;
   high: string;
   highlight: string;
+  /** What a screen reader calls the "?" beside the checkbox, when forceHighlight is a sentence. */
+  why: string;
   newGame: string;
   undo: string;
 }

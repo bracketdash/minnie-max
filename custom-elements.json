@@ -78,6 +78,14 @@
               "name": "highlight"
             },
             {
+              "description": "The \"?\" beside the checkbox, when the game's forceHighlight is a sentence.",
+              "name": "why"
+            },
+            {
+              "description": "The sentence it opens.",
+              "name": "note"
+            },
+            {
               "description": "New Game and Undo Move.",
               "name": "button"
             }
@@ -94,7 +102,7 @@
             {
               "kind": "field",
               "name": "labels",
-              "description": "The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight,\nnewGame and undo; the rest keep their defaults.",
+              "description": "The words on the bar. Set any of p1, p2, manual, ai, low, medium, high, highlight, why,\nnewGame and undo; the rest keep their defaults.",
               "type": {
                 "text": "Record<string, string>"
               }

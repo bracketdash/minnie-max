@@ -299,6 +299,15 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
               <td>Whether <em>Highlight best move</em> starts on. A saved choice wins.</td>
             </tr>
             <tr>
+              <td><code>forceHighlight</code></td>
+              <td><code>false</code></td>
+              <td>
+                Keeps <em>Highlight best move</em> on, with its checkbox grayed out: for a page that&#39;s about
+                learning the best move, say. Give <code>true</code>, or a sentence saying why, which the control bar
+                shows behind a &quot;?&quot;. You can change it later too.
+              </td>
+            </tr>
+            <tr>
               <td><code>playAs</code></td>
               <td><code>true</code></td>
               <td>
@@ -628,9 +637,9 @@ stop(); // or minnie.off(&quot;change&quot;, fn)
         <code>&lt;minnie-max-controls&gt;</code> has a row for each player, <strong>P1</strong> (who moves first) and
         <strong>P2</strong>. Each row offers <strong>Manual</strong>, or <strong>Low</strong>, <strong>Mid</strong> or
         <strong>High</strong> under an &quot;AI&quot; label, and has an orb that glows while MinnieMax thinks for that
-        player. Under the rows are <em>Highlight best move</em> (grayed out while MinnieMax plays both sides),
-        <em>New Game</em> and <em>Undo Move</em>. Every control is a real button or checkbox, so it works from the
-        keyboard and with a screen reader.
+        player. Under the rows are <em>Highlight best move</em> (grayed out while MinnieMax plays both sides, or with
+        <code>forceHighlight</code>), <em>New Game</em> and <em>Undo Move</em>. Every control is a real button or
+        checkbox, so it works from the keyboard and with a screen reader.
       </p>
       <p>Pass the element as <code>el</code>, or connect it yourself:</p>
       <pre tabindex="0"><code>const bar = document.querySelector(&quot;minnie-max-controls&quot;);
@@ -659,7 +668,7 @@ bar.engine = minnie; // or null, to disconnect it
               <th scope="row"><code>labels</code></th>
               <td>
                 The words on the bar. Set any of <code>p1</code>, <code>p2</code>, <code>manual</code>, <code>ai</code>,
-                <code>low</code>, <code>medium</code>, <code>high</code>, <code>highlight</code>,
+                <code>low</code>, <code>medium</code>, <code>high</code>, <code>highlight</code>, <code>why</code>,
                 <code>newGame</code> and <code>undo</code>:
                 <code>bar.labels = { newGame: &quot;Start over&quot; }</code>.
               </td>
