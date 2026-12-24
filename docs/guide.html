@@ -465,7 +465,10 @@ function tapSquare(i) {
         <li>
           <strong>The third time is a draw.</strong> Once the current position, with the same player to move, has come
           up three times, <code>isDrawByRepetition()</code> is <code>true</code>, <code>getScoredMoves()</code> gets
-          <code>[]</code>, and MinnieMax plays no more moves of its own. Undo or a new game carries on from there.
+          <code>[]</code>, and MinnieMax plays no more moves of its own. Undo or a new game carries on from there. It
+          only counts steps that a move from <code>getMoves</code> led to, so an edited board starts the count again. If
+          yours lists only the most promising moves, give the whole list when it&#39;s asked about a step that&#39;s
+          already in <code>minnie.history</code> (but not the last one), or some repeats will be missed.
         </li>
         <li>
           <strong>MinnieMax doesn&#39;t make that move itself.</strong> When its best move would bring a position up for
@@ -483,11 +486,6 @@ function tapSquare(i) {
         starts the count again. Positions are told apart by <code>getStateKey</code> when the game has one, and by the
         whole state otherwise. A game whose positions can never come back never meets either rule.
       </p>
-        <p>
-          It only counts steps that a move from <code>getMoves</code> led to, so an edited board starts the count again.
-          If yours lists only the most promising moves, give the whole list when it&#39;s asked about a step that&#39;s
-          already in <code>minnie.history</code> (but not the last one), or some repeats will be missed.
-        </p>
       <h2 id="the-game">The game</h2>
       <div class="table" tabindex="0">
         <table>
