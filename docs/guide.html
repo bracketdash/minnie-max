@@ -483,6 +483,11 @@ function tapSquare(i) {
         starts the count again. Positions are told apart by <code>getStateKey</code> when the game has one, and by the
         whole state otherwise. A game whose positions can never come back never meets either rule.
       </p>
+        <p>
+          It only counts steps that a move from <code>getMoves</code> led to, so an edited board starts the count again.
+          If yours lists only the most promising moves, give the whole list when it&#39;s asked about a step that&#39;s
+          already in <code>minnie.history</code> (but not the last one), or some repeats will be missed.
+        </p>
       <h2 id="the-game">The game</h2>
       <div class="table" tabindex="0">
         <table>
