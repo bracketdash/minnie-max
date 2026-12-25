@@ -79,7 +79,7 @@
 &lt;script src=&quot;minnie-max.js&quot;&gt;&lt;/script&gt;
 &lt;script src=&quot;minnie-max-controls.js&quot;&gt;&lt;/script&gt;
 &lt;script&gt;
-  new MinnieMax({
+  const minnie = new MinnieMax({
     el: document.querySelector(&quot;minnie-max-controls&quot;), // the control bar
     localStorageKey: &quot;my-game&quot;, // where the game is saved
 
@@ -709,7 +709,9 @@ bar.engine = minnie; // or null, to disconnect it
       <p>
         Its parts can be styled with <code>::part()</code>: <code>button</code> (New Game and Undo Move),
         <code>players</code> (both rows), <code>player</code> (each row), <code>choice</code> (each choice; Manual is
-        also <code>manual</code>), <code>ai-label</code>, <code>orb</code> and <code>highlight</code>.
+        also <code>manual</code>), <code>ai-label</code>, <code>orb</code>, <code>highlight</code>, and
+        <code>why</code> and <code>note</code> (the &quot;?&quot; beside the checkbox and the sentence it opens, when
+        <code>forceHighlight</code> is a sentence).
       </p>
       <pre tabindex="0"><code>minnie-max-controls::part(button) {
   border-radius: 999px;

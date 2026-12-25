@@ -53,7 +53,7 @@
           </div>
           <ul class="facts">
             <li>Two small files</li>
-            <li>About 12&nbsp;KB gzipped, plus 6 for the control bar</li>
+            <li>About 14&nbsp;KB gzipped, plus 7 for the control bar</li>
             <li>No dependencies</li>
             <li>No build step</li>
             <li>Browser and Node</li>
@@ -160,7 +160,7 @@
 &lt;script src="minnie-max.js"&gt;&lt;/script&gt;
 &lt;script src="minnie-max-controls.js"&gt;&lt;/script&gt;
 &lt;script&gt;
-  new MinnieMax({
+  const minnie = new MinnieMax({
     el: document.querySelector("minnie-max-controls"),
     localStorageKey: "my-game",
 
@@ -218,7 +218,7 @@ minnie.pushState(next.state, next.player);</code></pre>
             <li>
               <a href="examples/nim.html"
                 ><strong>Nim</strong>The engine with no control bar: Playset's own seats and buttons run the game.<span
-                  >Playset + the engine alone</span
+                  >Playset + the engine, no control bar</span
                 ></a
               >
             </li>

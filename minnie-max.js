@@ -97,7 +97,7 @@
       for (const name of ["getMoves", "getNextState", "getStateScore"]) {
         if (typeof config[name] !== "function") {
           throw new TypeError(
-            `MinnieMax: config.${name} must be a function. See the README for what it gets and returns.`,
+            `MinnieMax: config.${name} must be a function. See https://bracketdash.github.io/minnie-max/guide.html for what it gets and returns.`,
           );
         }
       }

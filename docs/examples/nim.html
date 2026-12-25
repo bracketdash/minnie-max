@@ -86,9 +86,10 @@
           <details class="ps-details">
             <summary>How this page is built</summary>
             <p>
-              MinnieMax's engine with no control bar: <code>minnie-max.js</code> on its own would do. The controls here
-              are <a href="https://bracketdash.github.io/playset/">Playset</a>'s. <code>MinnieMax.bindSeats</code> ties
-              the seats to the game, and the switch and buttons are a line each (<code>minnie.highlight</code>,
+              MinnieMax's engine with no control bar: <code>minnie-max-controls.js</code> is loaded only for
+              <code>bindSeats</code>, below. The controls here are
+              <a href="https://bracketdash.github.io/playset/">Playset</a>'s. <code>MinnieMax.bindSeats</code> ties the
+              seats to the game, and the switch and buttons are a line each (<code>minnie.highlight</code>,
               <code>minnie.newGame()</code>, <code>minnie.undo()</code>), kept up to date with
               <code>minnie.on("change", …)</code>.
             </p>

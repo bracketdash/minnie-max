@@ -8,7 +8,7 @@ A look-ahead engine for two-player, turn-based games with no hidden information 
 
 **[Try it on the MinnieMax site](https://bracketdash.github.io/minnie-max/)** · [Guide](https://bracketdash.github.io/minnie-max/guide.html) · [Examples](https://bracketdash.github.io/minnie-max/examples/)
 
-- **Two small files, no dependencies, no build step.** About 12 KB gzipped for the engine and 6 for the control bar. A page that uses them works opened straight from disk.
+- **Two small files, no dependencies, no build step.** About 14 KB gzipped for the engine and 7 for the control bar. A page that uses them works opened straight from disk.
 - **The engine stands alone.** `minnie-max.js` never touches the page, so it runs in a browser, in Node or in a worker, with your own controls or none.
 - **The control bar is a web component.** `<minnie-max-controls>` works on a plain page and in any framework, with real buttons and a real checkbox, in light and dark.
 - **It plays well with [Playset](https://bracketdash.github.io/playset/).** With Playset on the page, MinnieMax is two Playset plugins, and the control bar takes Playset's look. Playset is optional: MinnieMax doesn't need it.
@@ -24,7 +24,7 @@ Download [`minnie-max.js`](https://raw.githubusercontent.com/bracketdash/minnie-
 <script src="minnie-max.js"></script>
 <script src="minnie-max-controls.js"></script>
 <script>
-  new MinnieMax({
+  const minnie = new MinnieMax({
     el: document.querySelector("minnie-max-controls"), // the control bar
     localStorageKey: "my-game", // where the game is saved
 
