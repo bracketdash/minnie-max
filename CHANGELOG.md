@@ -6,6 +6,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-26
+
 ### Added
 
 - **`MinnieMax.bindTools(minnie, options)`** runs the buttons a page has beside its board: Undo, handing the turn over, Edit board / Done, and Clear. They're your own elements. They say the right thing, turn off when they can't be used, and Done always works when nothing was changed. It's in `minnie-max-controls.js`. [The guide](https://bracketdash.github.io/minnie-max/guide.html#the-buttons) shows how.
@@ -78,7 +80,8 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 Nothing else changes: the config, the methods, saved games and saved choices are the same.
 
-[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.2.0...HEAD
+[Unreleased]: https://github.com/bracketdash/minnie-max/compare/v7.3.0...HEAD
+[7.3.0]: https://github.com/bracketdash/minnie-max/compare/v7.2.0...v7.3.0
 [7.2.0]: https://github.com/bracketdash/minnie-max/compare/v7.1.0...v7.2.0
 [7.1.0]: https://github.com/bracketdash/minnie-max/compare/v7.0.2...v7.1.0
 [7.0.2]: https://github.com/bracketdash/minnie-max/compare/v7.0.1...v7.0.2
