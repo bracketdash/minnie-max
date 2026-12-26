@@ -156,6 +156,97 @@
           b.side(2, "manual").click();
           check("back on Manual, the checkbox is live again", !b.highlight.disabled);
 
+          // ---------- bindTools ----------
+          {
+            const make = () => document.body.appendChild(document.createElement("button"));
+            const [undo, turn, edit, clear] = [make(), make(), make(), make()];
+            const off = () => [undo, turn, edit].map((x) => +x.disabled).join("");
+            const table = game({ minMoveTime: 0 });
+            let possible = true;
+            let draws = 0;
+            const tools = MinnieMax.bindTools(table, {
+              undo,
+              turn,
+              edit,
+              clear,
+              turnText: (player) => ["", "Red", "Blue"][player] + "'s turn instead",
+              canFinish: () => possible,
+              onClear: (draft) => (draft.state = 1),
+              onDraft: () => draws++,
+            });
+            check(
+              "bindTools: words, and only Undo is off",
+              turn.textContent === "Blue's turn instead" &&
+                edit.textContent === "Edit board" &&
+                off() === "100" &&
+                clear.hidden,
+              [turn.textContent, edit.textContent, off()],
+            );
+            turn.click();
+            check(
+              "the turn button hands the turn over",
+              table.getState().player === 2 && turn.textContent === "Red's turn instead",
+            );
+            turn.click();
+            table.pushState(8, 2);
+            check("a move turns Undo on", !undo.disabled);
+            undo.click();
+            check("and Undo goes back", table.getState().state === 9 && undo.disabled);
+
+            edit.click();
+            check(
+              "Edit board starts editing, and says Done",
+              !!table.editing &&
+                edit.textContent === "Done" &&
+                edit.classList.contains("ps-btn--primary") &&
+                !clear.hidden,
+            );
+            possible = false;
+            tools.show();
+            check("Done works while nothing is changed", !edit.disabled);
+            edit.click();
+            check(
+              "and leaves the game as it was",
+              !table.editing && table.history.length === 1 && !edit.classList.contains("ps-btn--primary"),
+            );
+            edit.click();
+            clear.click();
+            check("Clear empties the draft and draws it", table.editing.state === 1 && draws === 1);
+            check("a board that couldn't happen turns Done off", edit.disabled);
+            possible = true;
+            tools.show();
+            edit.click();
+            check("then Done keeps the board as a step", table.getState().state === 1 && table.history.length === 2);
+            undo.click();
+            edit.click();
+            turn.click();
+            edit.click();
+            check(
+              "changing only the turn swaps the step",
+              table.history.length === 1 && table.getState().player === 2 && table.getState().state === 9,
+            );
+            table.minMoveTime = 200;
+            table.p2 = "low";
+            check("while MinnieMax is choosing, turn and edit are off", off().slice(1) === "11", off());
+            table.p2 = "manual";
+            tools.stop();
+            let turned = 0;
+            MinnieMax.bindTools(table, { turn, onTurn: () => turned++ }).show();
+            turn.click();
+            check("onTurn is in place of handing the turn over", turned === 1);
+            table.pushState(3, 1);
+            undo.click();
+            check("stop() disconnects them", undo.disabled && table.history.length === 2);
+            let said = "";
+            try {
+              MinnieMax.bindTools({});
+            } catch (e) {
+              said = e.message;
+            }
+            check("bindTools needs a MinnieMax", /must be a MinnieMax/.test(said), said);
+            for (const el of [undo, turn, edit, clear]) el.remove();
+          }
+
           // ---------- forceHighlight ----------
           minnie.p1 = minnie.p2 = "manual";
           minnie.highlight = false;

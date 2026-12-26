@@ -117,6 +117,8 @@ A row for each player (_Manual_, or MinnieMax at _Low_, _Mid_ or _High_, with an
 
 The control bar takes Playset's colors, corners and theme with nothing to set up. Or skip the bar and use Playset's own `<ps-seats>`: `MinnieMax.bindSeats(minnie, seats)` ties them to a game. The [Four in a Row](docs/examples/connect-four.html) and [Nim](docs/examples/nim.html) examples show both.
 
+For buttons beside your board, Undo, Edit board and handing over the turn, `MinnieMax.bindTools(minnie, { undo, edit, turn })` runs your own, with or without Playset. [The guide](https://bracketdash.github.io/minnie-max/guide.html#the-buttons) has the options.
+
 ## Documentation
 
 - **[The guide](https://bracketdash.github.io/minnie-max/guide.html)**: how it thinks, every option and method, playing against it, draws by repetition, the control bar, Playset, Node, TypeScript, and coming from version 6.

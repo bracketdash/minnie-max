@@ -1229,6 +1229,89 @@ function fakeStorage() {
   desk.stopEditing();
   check("and it starts again after", await until(() => desk.history.length === 2));
 
+  /* ---------- what changed, suggest and isPast ---------- */
+
+  {
+    const steps = [];
+    const echoes = [];
+    const askedAbout = [];
+    const tell = engine(nim, {
+      initialState: { n: 5 },
+      getMoves: ({ minnie, state }) => {
+        askedAbout.push([state.n, minnie.isPast(state)]);
+        return nim.getMoves({ state: state.n });
+      },
+      getNextState: ({ state, player, move }) => ({ state: { n: state.n - move }, player: 3 - player }),
+      getStateScore: () => 0,
+      isGameOver: ({ state }) => state.n === 0,
+      onChange: ({ stepped, before }) => steps.push([stepped, before && before.state.n]),
+      minMoveTime: 0,
+      ...exactly(2),
+    });
+    tell.on("change", ({ type, stepped, before }) => echoes.push([type, stepped, before && before.state.n]));
+    tell.pushState({ n: 4 }, 2);
+    tell.undo();
+    tell.effort = "low";
+    tell.startEditing().state.n = 9;
+    const wasEdited = tell.isEdited;
+    tell.stopEditing();
+    tell.switchTurn();
+    tell.newGame();
+    eq("onChange says whether the game moved, and from where", steps, [
+      [true, null], // the start
+      [true, 5], // a move
+      [true, null], // Undo
+      [false, null], // a setting
+      [false, null], // editing starts
+      [true, 5], // the edited board
+      [true, null], // the turn handed over
+      [true, null], // New Game
+    ]);
+    eq("and on() hears the same", echoes[0], ["change", true, 5]);
+    eq("isEdited", [wasEdited, tell.isEdited], [true, false]);
+    tell.startEditing();
+    const untouched = tell.isEdited;
+    tell.switchTurn();
+    eq("isEdited doesn't count the turn", [untouched, tell.isEdited], [false, false]);
+    tell.cancelEditing();
+    tell.p1 = "low";
+    await until(() => tell.history.length === 2);
+    eq("a move of MinnieMax's own has a before", steps.at(-1), [true, 5]);
+    tell.p1 = "manual";
+
+    tell.newGame();
+    const drawn = [];
+    const best = await tell.suggest((moves) => drawn.push(moves));
+    check("suggest draws at once, then with the moves", drawn[0] === null && drawn[1] === best && best.length > 0);
+    tell.highlight = false;
+    drawn.length = 0;
+    eq("and only once when there are none to show", [await tell.suggest((m) => drawn.push(m)), drawn], [null, [null]]);
+    tell.highlight = true;
+    await rejects("suggest needs a function", () => tell.suggest(), /suggest\(\) needs a function/);
+
+    const [first] = tell.history;
+    tell.pushState({ n: 4 }, 2);
+    eq(
+      "isPast: the steps before this one, and not a copy",
+      [tell.isPast(first.state), tell.isPast(tell.getState().state), tell.isPast({ n: 5 })],
+      [true, false, false],
+    );
+    // Back and forth between two states, with only half of the moves listed, except for steps already played.
+    const wag = engine(nim, {
+      initialState: { n: 0 },
+      getMoves: ({ minnie, state }) => {
+        askedAbout.push([state.n, minnie.isPast(state)]);
+        return minnie.isPast(state) ? [0, 1] : [1];
+      },
+      getNextState: ({ state, player, move }) => ({ state: { n: move ? 1 - state.n : state.n }, player: 3 - player }),
+      getStateScore: () => 0,
+      isGameOver: () => false,
+    });
+    askedAbout.length = 0;
+    for (let i = 0; i < 4; i++) wag.pushState({ n: 0 }, 2 - (i % 2)); // a move that isn't in the short list
+    check("getMoves can ask it, so a repeat by a move left out is still seen", wag.isDrawByRepetition(), askedAbout);
+  }
+
   await rejects(
     "el without the controls file says what to load",
     () => engine(nim, { initialState: 5, el: {} }),

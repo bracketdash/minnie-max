@@ -18,7 +18,9 @@
    with ::part().
 
    Needs minnie-max.js, loaded first. With Playset on the page it's the "minniemax-controls"
-   plugin, and MinnieMax.bindSeats() can run a game from Playset's own <ps-seats> instead. */
+   plugin, and MinnieMax.bindSeats() can run a game from Playset's own <ps-seats> instead.
+
+   MinnieMax.bindTools() runs a page's own buttons: Undo, the other side's turn, Edit board, Clear. */
 (function (root) {
   "use strict";
 
@@ -652,6 +654,102 @@
     };
   }
 
+  /**
+   * Runs the buttons a page has beside its board. Each is your own element, and any can be left out:
+   *   MinnieMax.bindTools(minnie, {
+   *     undo,      // goes back a step; off when there's nothing to undo
+   *     turn,      // gives the turn to the other player, and says turnText(player) for that player
+   *     edit,      // "Edit board", then "Done" while the board is being edited
+   *     clear,     // shown only while editing: clears the draft with onClear(draft), then runs onDraft
+   *     turnText: (player) => `${NAMES[player]}'s turn instead`,
+   *     onDraft: () => render(),
+   *   });
+   * While MinnieMax is choosing its own move, turn and edit are off. More, all optional: canTurn() and
+   * canEdit() turn those off at other times, and canFinish() turns Done off while the draft isn't a
+   * board that could happen. Done always works when nothing was changed. onEdit() and onDone(draft)
+   * start and finish the editing in place of startEditing() and stopEditing(), for a draft with a
+   * shape of its own, and onTurn() hands over the turn in place of switchTurn(). editText and doneText
+   * are the edit button's words. As Done it gets the class primaryClass ("ps-btn--primary", Playset's
+   * main button, unless you say).
+   *
+   * They follow the game by themselves. Call show() after changing the draft, so canFinish() is asked
+   * again. Returns { show(), stop() }: stop() disconnects them.
+   */
+  function bindTools(
+    engine,
+    {
+      undo,
+      turn,
+      edit,
+      clear,
+      turnText = (player) => `P${player}'s turn instead`,
+      editText = "Edit board",
+      doneText = "Done",
+      primaryClass = "ps-btn--primary",
+      canTurn = () => true,
+      canEdit = () => true,
+      canFinish = () => true,
+      onTurn = () => engine.switchTurn(),
+      onEdit = () => engine.startEditing(),
+      onDone = () => engine.stopEditing(),
+      onClear = () => {},
+      onDraft = () => {},
+    } = {},
+  ) {
+    if (!(engine instanceof MinnieMax))
+      throw new TypeError("MinnieMax.bindTools: the first argument must be a MinnieMax.");
+    const show = () => {
+      const editing = !!engine.editing;
+      const { player } = engine.editing || engine.getState();
+      const waiting = engine.isAiTurn();
+      if (undo) undo.disabled = !engine.canUndo();
+      if (turn) {
+        turn.textContent = turnText(player === 1 ? 2 : 1);
+        turn.disabled = waiting || !canTurn();
+      }
+      if (edit) {
+        edit.textContent = editing ? doneText : editText;
+        edit.disabled = editing ? engine.isEdited && !canFinish() : waiting || !canEdit();
+        if (primaryClass) edit.classList.toggle(primaryClass, editing);
+      }
+      if (clear) clear.hidden = !editing;
+    };
+    const taps = [
+      [undo, () => engine.undo()],
+      [turn, () => onTurn()],
+      [
+        edit,
+        () => {
+          const draft = engine.editing;
+          if (!draft) return onEdit();
+          const turned = draft.player !== engine.getState().player;
+          // Left alone, the game goes on as it was, even one that canFinish() would turn down, such as one that's over.
+          if ((engine.isEdited || turned) && canFinish()) onDone(draft);
+          else if (!engine.isEdited) engine.cancelEditing();
+        },
+      ],
+      [
+        clear,
+        () => {
+          if (!engine.editing) return;
+          onClear(engine.editing);
+          show();
+          onDraft();
+        },
+      ],
+    ].filter(([el]) => el);
+    for (const [el, tap] of taps) el.addEventListener("click", tap);
+    const off = engine.on("change", show);
+    show();
+    return {
+      show,
+      stop() {
+        off();
+        for (const [el, tap] of taps) el.removeEventListener("click", tap);
+      },
+    };
+  }
+
   const plugin = {
     name: "minniemax-controls",
     version: VERSION,
@@ -663,11 +761,20 @@
 
   MinnieMax.mount = mount;
   MinnieMax.bindSeats = bindSeats;
+  MinnieMax.bindTools = bindTools;
   if (hasDom && !customElements.get("minnie-max-controls"))
     customElements.define("minnie-max-controls", MinnieMaxControls);
 
   const element = hasDom ? MinnieMaxControls : null;
-  const api = { version: VERSION, MinnieMaxControls: element, mount, bindSeats, labels: { ...LABELS }, plugin };
+  const api = {
+    version: VERSION,
+    MinnieMaxControls: element,
+    mount,
+    bindSeats,
+    bindTools,
+    labels: { ...LABELS },
+    plugin,
+  };
   if (typeof module === "object" && module.exports) module.exports = api;
   MinnieMax.controls = api; // where minnie-max-controls.mjs finds it
   root.MinnieMaxControls = element;

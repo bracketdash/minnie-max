@@ -316,12 +316,13 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
               </td>
             </tr>
             <tr>
-              <td><code>onChange({ minnie })</code></td>
+              <td><code>onChange({ minnie, stepped, before })</code></td>
               <td></td>
               <td>
                 Runs once at the start, then after every change to the game, <code>p1</code>, <code>p2</code>,
                 <code>effort</code> or <code>highlight</code>, from your code or from the control bar. Draw everything
-                here.
+                here. <code>stepped</code> and <code>before</code> say
+                <a href="#showing-a-move">whether it was a move</a>.
               </td>
             </tr>
             <tr>
@@ -347,6 +348,12 @@ import &quot;minnie-max/controls&quot;; // defines &lt;minnie-max-controls&gt;; 
   draw(minnie, null);
   minnie.getSuggestions().then((moves) =&gt; moves &amp;&amp; draw(minnie, moves));
 },
+</code></pre>
+      <p>
+        <strong><code>suggest(draw)</code></strong> does just that in one call: it runs <code>draw(null)</code> at once,
+        then <code>draw(moves)</code> when there are moves to show.
+      </p>
+      <pre tabindex="0"><code>onChange: ({ minnie }) =&gt; minnie.suggest((moves) =&gt; draw(minnie, moves)),
 </code></pre>
       <p>
         <strong><code>getScoredMoves(state, player)</code></strong> returns a Promise of every legal move with its
@@ -417,6 +424,23 @@ if (outcome === &quot;win&quot;) say(`Wins in ${moves} moves.`);
           false.
         </li>
       </ul>
+      <h2 id="showing-a-move">Showing a move</h2>
+      <p>
+        <code>onChange</code> runs for every change, but only a new move is worth animating. <code>before</code> is the
+        step the game was at when a new one has just been added, and <code>null</code> after Undo, New Game, a change of
+        settings or a reload. <code>stepped</code> is <code>true</code> whenever the game is at another step, so
+        that&#39;s when to stop whatever is still moving.
+      </p>
+      <pre tabindex="0"><code>onChange({ minnie, stepped, before }) {
+  if (stepped) stopMoving();
+  draw(minnie);
+  if (before) animate(before.state, minnie.getState().state);
+},
+</code></pre>
+      <p>
+        A board that was edited is a new step too, so check that a move leads from one state to the other. Set
+        <code>minnie.minMoveTime</code> to how long the animation takes, and MinnieMax&#39;s next move waits for it.
+      </p>
       <h2 id="editing-the-board">Editing the board</h2>
       <p>
         To let people set up a position by hand, a game from the table say, call <code>startEditing()</code>. It gives
@@ -454,7 +478,35 @@ function tapSquare(i) {
           done: <code>stopEditing(state, player)</code>.
         </li>
         <li>If your state says whose turn it is, pass the matching one to <code>switchTurn(state)</code>.</li>
+        <li>
+          <code>minnie.isEdited</code> says whether the draft is different from how it started. The turn alone
+          doesn&#39;t count.
+        </li>
       </ul>
+      <h3 id="the-buttons">The buttons</h3>
+      <p>
+        <code>MinnieMax.bindTools(minnie, options)</code>, in <code>minnie-max-controls.js</code>, runs the buttons a
+        page has beside its board. They&#39;re your own elements, so they can go anywhere, and any can be left out.
+      </p>
+      <pre tabindex="0"><code>const tools = MinnieMax.bindTools(minnie, {
+  undo: undoButton,   // off when there&#39;s nothing to undo
+  turn: turnButton,   // &quot;Blue&#39;s turn instead&quot;
+  edit: editButton,   // &quot;Edit board&quot;, then &quot;Done&quot;
+  clear: clearButton, // only there while editing
+  turnText: (player) =&gt; `${NAMES[player]}&#39;s turn instead`,
+  canFinish: () =&gt; isPossible(minnie.editing.state),
+  onClear: (draft) =&gt; (draft.state = emptyBoard()),
+  onDraft: () =&gt; draw(minnie),
+});
+</code></pre>
+      <p>
+        Make them in <code>onReady</code>, so they&#39;re there for the first <code>onChange</code>. They keep up with
+        the game by themselves, and turn off while MinnieMax is choosing a move. After changing the draft, call
+        <code>tools.show()</code>, so <code>canFinish</code> is asked again. Done always works when nothing was changed.
+        For a draft with a shape of its own, give <code>onEdit</code> and <code>onDone(draft)</code>, and if your state
+        says whose turn it is, <code>onTurn</code>. The
+        <a href="https://github.com/bracketdash/minnie-max/blob/main/minnie-max-controls.d.ts">types</a> list the rest.
+      </p>
       <h2 id="going-round-in-circles">Going round in circles</h2>
       <p>
         In some games pieces can move back and forth, so the same position can come up again and again. Two players who
@@ -467,8 +519,8 @@ function tapSquare(i) {
           up three times, <code>isDrawByRepetition()</code> is <code>true</code>, <code>getScoredMoves()</code> gets
           <code>[]</code>, and MinnieMax plays no more moves of its own. Undo or a new game carries on from there. It
           only counts steps that a move from <code>getMoves</code> led to, so an edited board starts the count again. If
-          yours lists only the most promising moves, give the whole list when it&#39;s asked about a step that&#39;s
-          already in <code>minnie.history</code> (but not the last one), or some repeats will be missed.
+          yours lists only the most promising moves, give the whole list when <code>minnie.isPast(state)</code> says the
+          game has already moved on from that state, or some repeats will be missed.
         </li>
         <li>
           <strong>MinnieMax doesn&#39;t make that move itself.</strong> When its best move would bring a position up for

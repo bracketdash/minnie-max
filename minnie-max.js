@@ -131,7 +131,7 @@
         MinnieMax.mount(this, this.el);
       }
       if (config.onReady) config.onReady({ minnie: this });
-      this.#announce();
+      this.#announce({ stepped: true });
       this.#autoplay();
     }
 
@@ -287,8 +287,9 @@
 
     /** Add a step (after a move, usually), save, and fire onChange. */
     pushState(state, player) {
+      const before = this.getState();
       this.history.push({ state, player: checkPlayer(player) });
-      this.#gameChanged();
+      this.#gameChanged(before);
     }
 
     /** Swap the current step for another (to fix the board or hand over the turn), save, and fire onChange. */
@@ -332,6 +333,11 @@
       return this.#edit && this.#edit.draft;
     }
 
+    /** Is the board being edited different from how it started? The turn alone doesn't count. */
+    get isEdited() {
+      return !!this.#edit && JSON.stringify(this.#edit.draft.state) !== this.#edit.before.state;
+    }
+
     /**
      * Start editing the board, and return the draft (also at `editing`): a copy of the current
      * state, or your own `draft` when another shape is easier to edit. The game waits meanwhile:
@@ -360,8 +366,7 @@
       const { draft, before } = this.#edit;
       if (state === undefined) state = draft.state;
       player = checkPlayer(player ?? draft.player);
-      const changed = JSON.stringify(draft.state) !== before.state;
-      if (changed) this.pushState(state, player);
+      if (this.isEdited) this.pushState(state, player);
       else if (player !== before.player) this.replaceState(state, player);
       else this.cancelEditing();
       return true;
@@ -403,7 +408,7 @@
     /**
      * Run a function on every "change" (the game, p1, p2, effort or highlight changed: the same
      * moments as onChange, and just before it) or "thinking" (isThinking's answer changed for a
-     * player). It gets { minnie, type }. Returns a function that stops it, as off() does. This is
+     * player). It gets { minnie, type }, and for a "change" what onChange gets too. Returns a function that stops it, as off() does. This is
      * how a control bar keeps up, and any number of parts of a page can listen.
      */
     on(type, fn) {
@@ -459,6 +464,31 @@
       if (!this.shouldShowBestMove()) return null;
       const moves = await this.getScoredMoves();
       return moves && moves.length > 0 ? moves : null;
+    }
+
+    /**
+     * Draw the board now, and again with the best moves once they're ready: `draw(null)` at once, then
+     * draw(moves) when getSuggestions() has some to show. Call it in onChange:
+     *   onChange: ({ minnie }) => minnie.suggest((moves) => render(moves)),
+     * Returns a Promise of the moves, or null when there were none to show.
+     */
+    async suggest(draw) {
+      if (typeof draw !== "function")
+        throw new TypeError("MinnieMax: suggest() needs a function that draws the board.");
+      draw(null);
+      const moves = await this.getSuggestions();
+      if (moves) draw(moves);
+      return moves;
+    }
+
+    /**
+     * Is this state one the game has already moved on from? For a getMoves that lists only the most
+     * promising moves: give it the full list for these, or MinnieMax can't tell which moves were
+     * played, and misses draws by repetition. It takes the very state MinnieMax passed to getMoves.
+     */
+    isPast(state) {
+      for (let i = this.history.length - 2; i >= 0; i--) if (this.history[i].state === state) return true;
+      return false;
     }
 
     /**
@@ -835,21 +865,25 @@
       return { state: copy(this.initialState), player: 1 };
     }
 
-    #gameChanged() {
+    #gameChanged(before = null) {
       this.#edit = null; // the draft was of the step before this one
       this.#changes++;
       this.#save();
-      this.#announce();
+      this.#announce({ stepped: true, before });
       this.#autoplay();
     }
 
-    #announce() {
-      this.#emit("change");
-      if (this.onChange) this.onChange({ minnie: this });
+    /**
+     * Something changed. `stepped` says the game is at another step (a move, Undo, New Game, a turn
+     * handed over), not only a setting or the draft; `before` is the step a new one was added to.
+     */
+    #announce({ stepped = false, before = null } = {}) {
+      this.#emit("change", { stepped, before });
+      if (this.onChange) this.onChange({ minnie: this, stepped, before });
     }
 
-    #emit(type) {
-      for (const fn of [...this.#listeners[type]]) fn({ minnie: this, type });
+    #emit(type, more) {
+      for (const fn of [...this.#listeners[type]]) fn({ minnie: this, type, ...more });
     }
 
     /** The saved game, without any steps that don't make sense; null if there's nothing to use. */

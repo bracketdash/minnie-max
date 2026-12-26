@@ -62,6 +62,7 @@ test("the controls load without a page, and do nothing there", async () => {
   assert.equal(controls.MinnieMaxControls, null, "no element without a DOM");
   assert.equal(MinnieMax.mount, controls.mount);
   assert.equal(MinnieMax.bindSeats, controls.bindSeats);
+  assert.equal(MinnieMax.bindTools, controls.bindTools);
   const rules = { getMoves: () => [], getNextState: () => ({}), getStateScore: () => 0 };
   assert.throws(() => new MinnieMax({ ...rules, el: {} }), /el must be an element on the page/);
   const mod = await import("../minnie-max-controls.mjs");

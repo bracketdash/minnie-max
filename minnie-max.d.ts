@@ -71,9 +71,21 @@ export interface Config<State, Move> extends Rules<State, Move> {
   /** Where the control bar is drawn: a <minnie-max-controls>, or any element. Needs minnie-max-controls.js. */
   el?: Element | null;
   /** Runs once at the start, then after every change to the game or the choices. Draw everything here. */
-  onChange?(args: { minnie: MinnieMax<State, Move> }): void;
+  onChange?(args: Change<State, Move>): void;
   /** Runs once, after the saved game is loaded, before the first onChange. */
   onReady?(args: { minnie: MinnieMax<State, Move> }): void;
+}
+
+/** What onChange gets. */
+export interface Change<State, Move> {
+  minnie: MinnieMax<State, Move>;
+  /**
+   * Is the game at another step: a move, Undo, New Game, a turn handed over, or the first time? False
+   * when only a choice or the draft being edited changed.
+   */
+  stepped: boolean;
+  /** When a step was just added, the one before it: animate from there. Otherwise null. */
+  before: Step<State> | null;
 }
 
 /** The board being edited, from startEditing(). Change it as you like. */
@@ -95,6 +107,9 @@ export interface Reading {
 export interface MinnieMaxEvent<State, Move> {
   minnie: MinnieMax<State, Move>;
   type: "change" | "thinking";
+  /** For a "change": what onChange gets. */
+  stepped?: boolean;
+  before?: Step<State> | null;
 }
 
 /** A Playset plugin (see https://bracketdash.github.io/playset/plugins.html). */
@@ -133,6 +148,8 @@ declare class MinnieMax<State = any, Move = any> {
     minnie: MinnieMax,
     seats: HTMLElement & { value: string[]; thinking(side: number): void },
   ) => () => void;
+  /** Runs a page's own Undo, turn, Edit board and Clear buttons. Set by minnie-max-controls.js. */
+  static bindTools?: typeof import("./minnie-max-controls.js").bindTools;
   /** MinnieMax as a Playset plugin: it adds Playset.MinnieMax. */
   static plugin: PlaysetPlugin;
 
@@ -198,6 +215,8 @@ declare class MinnieMax<State = any, Move = any> {
 
   /** The board being edited, or null. Nothing in it is saved until stopEditing(). */
   readonly editing: Draft<any> | null;
+  /** Is that board different from how it started? The turn alone doesn't count. */
+  readonly isEdited: boolean;
   /**
    * Start editing the board: a copy of the current state, or your own draft in any shape. The game
    * waits meanwhile. A move, undo() or newGame() drops the draft. Runs onChange.
@@ -219,6 +238,10 @@ declare class MinnieMax<State = any, Move = any> {
    * it's MinnieMax's turn, the board is being edited, or the game is over or has changed since.
    */
   getSuggestions(): Promise<ScoredMove<Move>[] | null>;
+  /** Draw the board now, with null, and again with the best moves once there are some to show. */
+  suggest(draw: (moves: ScoredMove<Move>[] | null) => void): Promise<ScoredMove<Move>[] | null>;
+  /** Is this state, as given to getMoves, one the game has already moved on from? Give those every legal move. */
+  isPast(state: State): boolean;
   /**
    * Every legal move with its score, best first. With no arguments it scores the current step.
    * [] for a finished game; null if the game or a choice changed before it was done.

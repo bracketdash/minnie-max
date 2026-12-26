@@ -1,6 +1,6 @@
 // Type-checked by `npm run check:types` (tsc --noEmit); never run.
 import MinnieMax, { type Draft, type Reading, type ScoredMove, type Side, type Step } from "minnie-max";
-import MinnieMaxControls, { bindSeats, mount, type Labels } from "minnie-max/controls";
+import MinnieMaxControls, { bindSeats, bindTools, mount, type Labels } from "minnie-max/controls";
 import type { CustomElements } from "minnie-max/types/jsx";
 
 // A game with typed states and moves.
@@ -60,6 +60,18 @@ bar.labels = { p1: "Red", newGame: "Start over" };
 const made: MinnieMaxControls = document.createElement("minnie-max-controls");
 mount(minnie, made);
 const unbind: () => void = bindSeats(minnie, document.querySelector("ps-seats") as never);
+const tools = bindTools(minnie, {
+  undo: document.querySelector("button"),
+  turnText: (player) => `Player ${player}`,
+  canFinish: () => minnie.isEdited,
+  onDone: (draft) => minnie.stopEditing(draft.state),
+});
+tools.show();
+tools.stop();
+// @ts-expect-error: turnText gives the words
+bindTools(minnie, { turnText: () => 5 });
+minnie.suggest((moves) => moves && moves[0].score);
+minnie.on("change", ({ stepped, before }) => stepped && before && minnie.isPast(before.state));
 // @ts-expect-error: engine is a MinnieMax or null
 bar.engine = "minnie";
 

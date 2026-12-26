@@ -6,6 +6,14 @@ Versions before 7.0.0 are described in the [GitHub releases](https://github.com/
 
 ## [Unreleased]
 
+### Added
+
+- **`MinnieMax.bindTools(minnie, options)`** runs the buttons a page has beside its board: Undo, handing the turn over, Edit board / Done, and Clear. They're your own elements. They say the right thing, turn off when they can't be used, and Done always works when nothing was changed. It's in `minnie-max-controls.js`. [The guide](https://bracketdash.github.io/minnie-max/guide.html#the-buttons) shows how.
+- **`onChange` says what changed.** `before` is the step a new one was just added to, so a page knows when to animate a move, and it's `null` after Undo, New Game, a setting or a reload. `stepped` is true whenever the game is at another step. Functions added with `on("change")` get them too.
+- **`suggest(draw)`**: draws the board now, and again with the best moves once they're ready.
+- **`isPast(state)`**: has the game already moved on from this state? For a `getMoves` that lists only the most promising moves, which has to list them all for those.
+- **`isEdited`**: is the board being edited different from how it started?
+
 ## [7.2.0] - 2026-12-23
 
 ### Added
